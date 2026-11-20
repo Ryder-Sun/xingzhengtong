@@ -1,0 +1,320 @@
+# -*- coding: utf-8 -*-
+"""本地 Web 工具主入口：批量导入→结构化转PDF→电子签→批量打印"""
+import re
+import shutil
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import unquote
+
+import pymupdf
+from flask import Flask, jsonify, render_template, request, send_from_directory
+
+import converter
+import printer
+import proc
+import signature
+
+from paths import DATA_DIR as BASE, UPLOAD_DIR, OUTPUT_DIR, SIGNED_DIR, MERGED_DIR, WORK_DIR, ensure_dirs
+ensure_dirs()
+
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024
+
+
+def resolve_file(name: str, dirs=(OUTPUT_DIR, SIGNED_DIR, MERGED_DIR), prefer: Path | None = None):
+    """把前端传来的（可能 URL 编码/超长的）文件名安全映射到目录内真实文件。
+
+    直接 Path(unquote(name)) 会因编码后超过 255 字节触发 OSError。
+    改为：先 unquote，再在候选目录内做「精确匹配 → 前缀匹配 → 去编码前缀匹配」。
+    返回真实 Path 或 None，绝不抛异常。"""
+    if not name:
+        return None
+    raw = unquote(str(name))
+    base = Path(raw).name          # 去掉任何路径成分，防穿越
+    candidates = [prefer] if prefer else list(dirs)
+    # 1) 精确匹配
+    for d in candidates:
+        if d is None:
+            continue
+        try:
+            hit = d / base
+            if hit.is_file():
+                return hit
+        except OSError:
+            pass
+    # 2) 目录内遍历：去掉 URL 编码前缀/后缀的真实文件
+    for d in candidates:
+        if d is None:
+            continue
+        try:
+            for f in d.iterdir():
+                if not f.is_file():
+                    continue
+                if f.name == base or f.name.startswith(base) or base.startswith(f.stem):
+                    return f
+        except OSError:
+            pass
+    return None
+
+SUPPORTED = {".pdf", ".doc", ".docx", ".wps", ".ppt", ".pptx", ".xls", ".xlsx",
+             ".txt", ".rtf", ".png", ".jpg", ".jpeg", ".bmp", ".webp", ".gif",
+             ".tiff", ".zip"}
+
+
+@app.route("/")
+def index():
+    return render_template("index.html")
+
+
+@app.route("/upload", methods=["POST"])
+def upload():
+    """批量上传文件 → 解压→解析→结构化命名→统一转PDF"""
+    files = request.files.getlist("files")
+    if not files:
+        return jsonify({"ok": False, "error": "no files"}), 400
+    saved = []
+    for f in files:
+        # secure_filename 会丢弃中文，改为自实现的安全清洗（保留中文）
+        raw = Path(f.filename or "file").name
+        name = converter.safe_name(raw)
+        if not name:
+            name = f"file_{datetime.now().strftime('%H%M%S%f')}"
+        path = UPLOAD_DIR / f"{datetime.now().strftime('%H%M%S%f')}_{name}"
+        f.save(path)
+        saved.append(path)
+    results = converter.process_batch(saved)
+    ok = [r for r in results if r["pdf"]]
+    fail = [r for r in results if not r["pdf"]]
+    return jsonify({"ok": True, "converted": ok, "failed": fail})
+
+
+@app.route("/output/<path:name>")
+def output_file(name):
+    return send_from_directory(OUTPUT_DIR, name)
+
+
+@app.route("/signed/<path:name>")
+def signed_file(name):
+    return send_from_directory(SIGNED_DIR, name)
+
+
+@app.route("/signature", methods=["POST"])
+def upload_signature():
+    """上传电子签图片 → 自动抠除背景"""
+    f = request.files.get("file")
+    if not f:
+        return jsonify({"ok": False, "error": "no file"}), 400
+    tol = int(request.form.get("tol", 30))
+    try:
+        processed = signature.remove_background(f.read(), tol=tol)
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+    sig_path = BASE / "signature_current.png"
+    sig_path.write_bytes(processed)
+    return jsonify({"ok": True, "size": len(processed)})
+
+
+@app.route("/signature/current")
+def current_signature():
+    """返回抠图后的签名 PNG"""
+    sig_path = BASE / "signature_current.png"
+    if not sig_path.exists():
+        return jsonify({"ok": False}), 404
+    return send_from_directory(BASE, "signature_current.png", mimetype="image/png")
+
+
+@app.route("/preview", methods=["POST"])
+def preview():
+    """试穿预览：内存中盖章（不落盘），渲染目标页为 PNG 返回。
+    返回 JSON：{ok, img(base64), pos:[x,y,w,h]比例或null, manual:bool}"""
+    data = request.get_json(force=True)
+    pdf = data.get("pdf", "")
+    pages = data.get("pages", "last")
+    prefer = data.get("prefer", "bottom_right")
+    sig_width = float(data.get("sig_width", 0.24))
+    pos = data.get("pos")   # [x_ratio, y_ratio] 手动位置（比例）
+    sig_path = BASE / "signature_current.png"
+    src = resolve_file(pdf, dirs=(OUTPUT_DIR, SIGNED_DIR))
+    if not src or not sig_path.exists():
+        return jsonify({"ok": False, "error": "pdf or signature not found"}), 404
+    try:
+        png, sig_pos = signature.preview_page(
+            src, sig_path.read_bytes(), pages=pages, prefer=prefer,
+            sig_width=sig_width,
+            pos=(tuple(pos[:2]) if pos and len(pos) >= 2 else None))
+        import base64
+        return jsonify({"ok": True, "img": base64.b64encode(png).decode(),
+                        "pos": sig_pos, "manual": bool(pos)})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/render/<area>/<path:name>")
+def render_page(area, name):
+    """渲染 PDF 指定页为 PNG（area: output/signed）"""
+    page_no = request.args.get("page", "last")
+    base = OUTPUT_DIR if area == "output" else SIGNED_DIR
+    src = resolve_file(name, dirs=(base,))
+    if not src:
+        return jsonify({"ok": False, "error": "not found"}), 404
+    try:
+        png = signature.render_page_png(src, page_no)
+        return app.response_class(png, mimetype="image/png")
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/clear", methods=["POST"])
+def clear_all():
+    """一键清空：删除 output/ 与 signed/ 全部文件及当前签名图"""
+    removed = 0
+    for d in (OUTPUT_DIR, SIGNED_DIR, MERGED_DIR):
+        for f in d.iterdir():
+            if f.is_file():
+                f.unlink()
+                removed += 1
+    sig = BASE / "signature_current.png"
+    if sig.exists():
+        sig.unlink()
+        removed += 1
+    return jsonify({"ok": True, "removed": removed})
+
+
+@app.route("/files", methods=["GET"])
+def list_files():
+    """页面刷新后恢复 output/ 与 signed/ 文件列表"""
+    def ls(d: Path):
+        return sorted(f.name for f in d.iterdir() if f.is_file())
+    return jsonify({"ok": True, "output": ls(OUTPUT_DIR), "signed": ls(SIGNED_DIR),
+                    "signature": (BASE / "signature_current.png").exists()})
+
+
+@app.route("/merged/<path:name>")
+def merged_file(name):
+    return send_from_directory(MERGED_DIR, name)
+
+
+@app.route("/admin_process", methods=["POST"])
+def admin_process():
+    """行政加工：页脚页码 / 骑缝章（作用于已勾选的 output 或 signed 文件）"""
+    data = request.get_json(force=True)
+    files = data.get("files", [])
+    footer = bool(data.get("footer", False))
+    side_seal = bool(data.get("side_seal", False))
+    if not files or not (footer or side_seal):
+        return jsonify({"ok": False, "error": "no files or no processing selected"}), 400
+    sig_path = BASE / "signature_current.png"
+    results = []
+    for f in files:
+        src = resolve_file(f)
+        if not src:
+            results.append({"pdf": f, "ok": False, "msg": "not found"}); continue
+        try:
+            tmp_in = WORK_DIR / "work_in.pdf"
+            tmp_out = WORK_DIR / "work_proc.pdf"
+            shutil.copy2(src, tmp_in)
+            cur = tmp_in
+            if footer:
+                proc.add_page_footers(cur, tmp_out)
+                cur = tmp_out
+            if side_seal:
+                if not sig_path.exists():
+                    results.append({"pdf": f, "ok": False, "msg": "no signature uploaded"}); continue
+                nxt = tmp_in if cur is tmp_out else tmp_out
+                proc.add_side_seal(cur, nxt, sig_path.read_bytes())
+                cur = nxt
+            target = OUTPUT_DIR / f"{src.stem}_processed.pdf"
+            n = 2
+            while target.exists():
+                target = OUTPUT_DIR / f"{src.stem}_processed{n}.pdf"; n += 1
+            shutil.move(str(cur), str(target))
+            for t in (tmp_in, tmp_out):
+                if t.exists():
+                    t.unlink()
+            results.append({"pdf": str(target), "ok": True,
+                            "name": target.stem})
+        except Exception as e:
+            results.append({"pdf": f, "ok": False, "msg": str(e)})
+    return jsonify({"ok": True, "results": results})
+
+
+@app.route("/merge", methods=["POST"])
+def merge_pack():
+    """合并材料包：勾选的 PDF 按列表顺序合并 + 自动封面清单"""
+    data = request.get_json(force=True)
+    files = data.get("files", [])
+    title = (data.get("title") or "").strip()
+    if not files:
+        return jsonify({"ok": False, "error": "no files"}), 400
+    paths = []
+    for f in files:
+        hit = resolve_file(f)
+        if hit:
+            paths.append(hit)
+    if not paths:
+        return jsonify({"ok": False, "error": "files not found"}), 404
+    try:
+        stamp = datetime.now().strftime("%H%M%S")
+        out = proc.merge_pack(paths, MERGED_DIR / f"材料包_{stamp}.pdf", title)
+        return jsonify({"ok": True, "pdf": str(out), "name": out.stem,
+                        "pages": pymupdf.open(out).page_count})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/stamp", methods=["POST"])
+def stamp():
+    """对指定 PDF 盖签名 → 生成新 PDF 到 signed/ 目录"""
+    data = request.get_json(force=True)
+    pdfs = data.get("pdfs", [])
+    pages = data.get("pages", "last")
+    prefer = data.get("prefer", "bottom_right")
+    sig_width = float(data.get("sig_width", 0.24))
+    pos = data.get("pos")   # 手动位置（比例），复用到所有文件
+    sig_path = BASE / "signature_current.png"
+    if not sig_path.exists():
+        return jsonify({"ok": False, "error": "no signature uploaded"}), 400
+    sig_png = sig_path.read_bytes()
+    results = []
+    for p in pdfs:
+        src = resolve_file(p, dirs=(OUTPUT_DIR, SIGNED_DIR))
+        if not src:
+            results.append({"pdf": p, "ok": False, "msg": "not found"})
+            continue
+        out_name = f"{src.stem}_signed.pdf"
+        try:
+            out = signature.stamp_pdf(src, sig_png, Path(out_name),
+                                       pages=pages, prefer=prefer,
+                                       sig_width=sig_width,
+                                       pos=(tuple(pos[:2]) if pos and len(pos) >= 2 else None))
+            results.append({"pdf": str(out), "ok": True})
+        except Exception as e:
+            results.append({"pdf": p, "ok": False, "msg": str(e)})
+    return jsonify({"ok": True, "results": results})
+
+
+@app.route("/printer")
+def get_printer():
+    pr = printer.default_printer()
+    return jsonify({"ok": bool(pr), "printer": pr})
+
+
+@app.route("/print", methods=["POST"])
+def print_files():
+    """批量打印到默认打印机"""
+    data = request.get_json(force=True)
+    pdfs = data.get("pdfs", [])
+    if not pdfs:
+        return jsonify({"ok": False, "error": "no files"}), 400
+    pr = printer.default_printer()
+    if not pr:
+        return jsonify({"ok": False, "error": "no default printer found"}), 500
+    results = printer.print_pdfs(pdfs, pr)
+    return jsonify({"ok": True, "printer": pr, "results": results})
+
+
+if __name__ == "__main__":
+    import os
+    port = int(os.environ.get("PORT", 8742))
+    print(f"报销通启动: http://0.0.0.0:{port}")
+    app.run(host="0.0.0.0", port=port, debug=False)

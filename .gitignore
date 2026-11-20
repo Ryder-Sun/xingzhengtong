@@ -1,0 +1,66 @@
+# ============================================================
+# 报销通 BaoxiaoTong — Git 忽略规则
+# ============================================================
+
+# --- Python 缓存 ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# --- macOS 系统文件 ---
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# --- Node / Electron 构建产物（体积巨大，不入库） ---
+electron-src/node_modules/
+node_modules/
+dist/
+dist-electron/
+build/
+*.dmg
+*.pkg
+*.app/
+
+# --- 运行时用户数据（含个人签名与报销材料，绝不入库） ---
+uploads/
+output/
+signed/
+merged/
+work/
+signature_current.png
+*.pdf
+
+# --- AI 生成过程稿 / 废弃方案 ---
+assets/ai/rejects/
+assets/ai/baoxiao_logo_b.png
+assets/ai/baoxiao_logo_c.png
+assets/ai/baoxiao_logo_d.png
+assets/ai/baoxiao_logo_mac_concept.png
+assets/ai/baoxiao_logo_mac_concept_b.png
+assets/ai/dmg_bg_base.png
+assets/ai/dmg_bg_decor.png
+assets/sealdesk.icns
+assets/sealdesk.iconset/
+assets/logo.svg
+
+# --- 本地密钥 / 凭据 ---
+.zgci_key
+*.key
+.env
+.env.*
+
+# --- 编辑器 / IDE ---
+.idea/
+.vscode/
+*.swp
+
+# --- 保留运行时目录占位（确保 clone 后目录存在） ---
+!uploads/.gitkeep
+!output/.gitkeep
+!signed/.gitkeep
+!merged/.gitkeep
+!work/.gitkeep

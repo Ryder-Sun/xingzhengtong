@@ -1,0 +1,1117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>报销通 — 报销材料一站搞定</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap');
+:root {
+  --ink:#2F2C2C; --paper:#EBEAE9; --card:#FFFFFF;
+  --blue:#0D2680; --red:#B3402F; --yellow:#CBD6EE; --green:#0D7A3F;
+  --border:3px solid var(--ink);
+  --shadow:6px 6px 0 var(--ink);
+  --shadow-sm:4px 4px 0 var(--ink);
+  --shadow-press:2px 2px 0 var(--ink);
+  --radius:0px;
+}
+* { box-sizing:border-box; margin:0; padding:0; font-family:'Space Grotesk', ui-sans-serif, 'PingFang SC', sans-serif; }
+::selection { background:var(--yellow); }
+body { background:var(--paper) fixed; color:var(--ink); padding:28px 20px 80px;
+       background-image:linear-gradient(var(--ink) 1px, transparent 1px), linear-gradient(90deg, var(--ink) 1px, transparent 1px);
+       background-size:56px 56px; background-position:-1px -1px; background-blend-mode:normal; background-attachment:fixed; }
+body::before { content:''; position:fixed; inset:0; background:var(--paper); opacity:.86; pointer-events:none; z-index:-1; }
+.wrap { max-width:1180px; margin:0 auto; }
+
+/* ===== 顶栏 ===== */
+header { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:28px; }
+.logo { display:flex; align-items:center; gap:14px; }
+.logo-mark { width:52px; height:52px; background:var(--blue); border:var(--border); box-shadow:var(--shadow-sm);
+             display:flex; align-items:center; justify-content:center; transform:rotate(-4deg); }
+.logo h1 { font-size:26px; font-weight:700; letter-spacing:1px; }
+.logo .tag { display:inline-block; font-size:11px; background:var(--ink); color:var(--paper); padding:3px 8px; transform:rotate(2deg); margin-top:2px; }
+.printer-chip { background:var(--card); border:var(--border); box-shadow:var(--shadow-sm); padding:10px 16px; font-size:13px; font-weight:700; }
+.printer-chip .dot { display:inline-block; width:10px; height:10px; background:var(--green); border:2px solid var(--ink); margin-right:6px; animation:blink 2.4s ease-in-out infinite; }
+@keyframes blink { 50% { opacity:.35; } }
+.hdr-actions { display:flex; gap:10px; align-items:center; }
+
+/* ===== 流程指示器（可点击跳转） ===== */
+.steps { display:flex; gap:0; margin-bottom:28px; flex-wrap:wrap; }
+.step-tab { flex:1; min-width:180px; background:var(--card); border:var(--border); border-right-width:0;
+           padding:12px 18px; display:flex; align-items:center; gap:10px; cursor:pointer; user-select:none;
+           font-size:14px; font-weight:700; position:relative; transition:transform .12s, background .15s; }
+.step-tab:last-child { border-right-width:3px; }
+.step-tab:hover { transform:translateY(-2px); z-index:2; }
+.step-tab .num { width:26px; height:26px; background:var(--paper); border:2px solid var(--ink);
+                display:flex; align-items:center; justify-content:center; font-size:13px; flex:none; }
+.step-tab.active { background:var(--yellow); }
+.step-tab.done .num { background:var(--green); color:#fff; border-color:var(--ink); }
+.step-tab.done .num { animation:pop .3s cubic-bezier(.5,1.8,.5,1); }
+@keyframes pop { from { transform:scale(.3); } to { transform:scale(1); } }
+.step-tab .hint { display:block; font-size:10px; font-weight:500; color:#666; }
+@media (max-width:760px){ .step-tab{ min-width:45%; border-right-width:3px; margin:-3px 0 0 -3px; } }
+
+/* ===== Tab 化工作台：stage 切换入场 ===== */
+.panel.stage[hidden] { display:none; }
+.panel.stage { animation:cardIn .28s cubic-bezier(.3,1.5,.5,1); }
+
+/* ===== 通用卡片/按钮 ===== */
+.panel { background:var(--card); border:var(--border); box-shadow:var(--shadow); padding:22px; margin-bottom:26px; }
+.panel-title { display:flex; align-items:center; gap:10px; font-size:16px; font-weight:700; margin-bottom:16px; text-transform:uppercase; letter-spacing:.5px; }
+.panel-title .bar { width:10px; height:24px; background:var(--blue); border:2px solid var(--ink); flex:none; }
+.panel-title .bar.r{background:var(--red)} .panel-title .bar.y{background:var(--yellow)} .panel-title .bar.g{background:var(--green)}
+.btn { background:var(--blue); color:#fff; border:var(--border); box-shadow:var(--shadow-sm);
+      padding:10px 22px; font-size:14px; font-weight:700; cursor:pointer;
+      transition:transform .06s, box-shadow .06s; border-radius:var(--radius); }
+.btn:hover { transform:translate(-2px,-2px); box-shadow:6px 6px 0 var(--ink); }
+.btn:active { transform:translate(2px,2px); box-shadow:var(--shadow-press); }
+.btn:disabled { opacity:.4; cursor:not-allowed; transform:none; box-shadow:var(--shadow-sm); }
+.btn.ghost { background:var(--card); color:var(--ink); }
+.btn.y { background:var(--yellow); color:var(--ink); }
+.btn.r { background:var(--red); color:#fff; }
+.btn.sm { padding:5px 12px; font-size:12px; box-shadow:var(--shadow-press); }
+.btn.sm:active { transform:translate(1px,1px); box-shadow:1px 1px 0 var(--ink); }
+.row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+
+/* ===== 投放区 ===== */
+.drop { border:3px dashed var(--ink); background:repeating-linear-gradient(45deg, transparent, transparent 14px, rgba(17,17,17,.03) 14px, rgba(17,17,17,.03) 28px);
+        padding:42px 20px; text-align:center; cursor:pointer; position:relative; transition:background .15s, border-color .15s; }
+.drop.hover { background:var(--yellow); border-style:solid; box-shadow:inset 0 0 0 6px var(--paper); }
+.drop .big { font-size:20px; font-weight:700; }
+.drop .sub { font-size:12px; color:#555; margin-top:6px; }
+.drop .badge-emoji { font-size:34px; display:block; margin-bottom:8px; }
+.drop.compact { padding:22px 14px; }
+.drop.compact .badge-emoji { font-size:24px; margin-bottom:4px; }
+.drop.compact .big { font-size:16px; }
+.drop.busy .badge-emoji { animation:bounceIn .6s ease infinite alternate; }
+@keyframes bounceIn { from { transform:translateY(0); } to { transform:translateY(-7px); } }
+
+/* ===== 文件列表（单列行式：一行一个文件） ===== */
+.file-list { max-height:420px; overflow-y:auto; border:2px solid var(--ink); background:var(--paper); }
+.file-item { display:flex; align-items:center; gap:10px; padding:8px 12px; border-bottom:2px solid var(--ink);
+            font-size:13px; background:var(--card); animation:cardIn .3s cubic-bezier(.3,1.5,.5,1) backwards; }
+.file-item:last-child { border-bottom:none; }
+.file-item:hover { background:#F4F6FB; }
+.file-item input[type=checkbox] { width:18px; height:18px; accent-color:var(--blue); flex:none; }
+.file-item .idx { width:26px; height:26px; background:var(--paper); border:2px solid var(--ink); font-size:11px; font-weight:700;
+                 display:flex; align-items:center; justify-content:center; flex:none; }
+.file-item .name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; }
+.file-item .name a { color:inherit; text-decoration:none; border-bottom:2px solid var(--yellow); }
+.file-item .name a:hover { background:var(--yellow); }
+.file-item .fi-actions { display:flex; gap:6px; align-items:center; flex:none; }
+.file-item .fi-actions .btn.sm { box-shadow:2px 2px 0 var(--ink); }
+.sticker { font-size:10px; font-weight:700; padding:2px 7px; border:2px solid var(--ink); text-transform:uppercase; letter-spacing:.4px; flex:none; animation:stickerIn .28s cubic-bezier(.5,1.8,.5,1); }
+@keyframes stickerIn { from { transform:rotate(-6deg) scale(.4); opacity:0; } to { transform:rotate(0) scale(1); opacity:1; } }
+.sticker.ok { background:var(--green); color:#fff; }
+.sticker.signed { background:var(--yellow); }
+.sticker.fail { background:var(--red); color:#fff; }
+.sticker.info { background:var(--paper); }
+.empty-tip { padding:22px; text-align:center; color:#777; font-size:13px; }
+
+/* ===== 布局：左控台 + 右预览 ===== */
+.workbench { display:grid; grid-template-columns:minmax(0,5fr) minmax(0,7fr); gap:24px; align-items:start; }
+@media (max-width:960px){ .workbench{ grid-template-columns:1fr; } }
+
+/* ===== 控制面板 ===== */
+.ctrl { border:2px solid var(--ink); padding:12px; background:var(--paper); margin-bottom:14px; }
+.ctrl label.head { display:block; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.6px; margin-bottom:8px; }
+.seg { display:flex; flex-wrap:wrap; gap:0; }
+.seg button { background:var(--card); border:2px solid var(--ink); border-right-width:0; padding:8px 14px;
+              font-size:12px; font-weight:700; cursor:pointer; transition:background .1s; }
+.seg button:last-child { border-right-width:2px; }
+.seg button.on { background:var(--ink); color:var(--paper); }
+.seg.disabled { opacity:.45; pointer-events:none; }
+input[type=range] { -webkit-appearance:none; width:100%; height:10px; background:var(--card); border:2px solid var(--ink); cursor:ew-resize; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:22px; height:22px; background:var(--blue); border:2px solid var(--ink); box-shadow:2px 2px 0 var(--ink); cursor:grab; }
+.range-val { font-family:ui-monospace, monospace; font-size:13px; font-weight:700; background:var(--yellow); border:2px solid var(--ink); padding:1px 8px; }
+
+/* ===== 签名预览 ===== */
+.sig-box { border:2px solid var(--ink); min-height:130px; display:flex; align-items:center; justify-content:center;
+           background:repeating-conic-gradient(#fff 0 25%, #EFF2FA 0 50%) 0/18px 18px; padding:12px; position:relative; }
+.sig-box img { max-height:110px; max-width:100%; animation:stampIn .38s cubic-bezier(.3,1.6,.4,1); }
+@keyframes stampIn { from { transform:scale(2.2) rotate(-14deg); opacity:0; } to { transform:scale(1) rotate(0); opacity:1; } }
+.sig-box .ph { color:#999; font-size:13px; }
+.sig-drop { border:3px dashed var(--ink); padding:26px 14px; text-align:center; cursor:pointer; background:var(--card); }
+.sig-drop.hover { background:var(--yellow); border-style:solid; }
+
+/* ===== PDF 试穿预览（支持拖拽定位） ===== */
+.preview-frame { border:var(--border); background:var(--paper); padding:14px; position:sticky; top:16px;
+                 align-self:start; }
+.preview-frame .doc-label { font-size:12px; font-weight:700; background:var(--yellow); border:2px solid var(--ink);
+                            padding:2px 8px; display:inline-block; margin-bottom:10px; max-width:100%;
+                            overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.preview-canvas { background:#fff; border:2px solid var(--ink); min-height:220px; display:flex; align-items:center; justify-content:center; overflow:hidden; }
+.preview-canvas .ph { color:#999; font-size:14px; text-align:center; padding:40px 16px; }
+/* 预览图高度钳制在视口内：整块预览台（图+翻页导航）一屏放得下，sticky 才有意义 */
+.preview-canvas > img { max-height:max(calc(100vh - 330px), 260px); width:auto; max-width:100%; height:auto; display:block; animation:fadeIn .22s ease; }
+.page-holder { width:100%; display:flex; justify-content:center; }
+.page-fit { position:relative; display:inline-block; }
+.page-fit img.page { display:block; max-height:max(calc(100vh - 330px), 260px); max-width:100%; width:auto; height:auto; animation:fadeIn .22s ease; }
+@keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
+/* 可拖拽签名浮层：默认零装饰 = 最终盖章效果（所见即所得），拖拽提示仅 hover 浮现 */
+.sig-ov { position:absolute; cursor:grab; background:transparent; padding:0; touch-action:none;
+          outline:2px solid transparent; outline-offset:2px; transition:outline-color .15s, background .15s; }
+.sig-ov::after { content:''; position:absolute; inset:-16px; }   /* 透明热区外扩：视觉不变、好点中 */
+.sig-ov:hover { outline-color:rgba(13,38,128,.7); }
+.sig-ov.grabbing { cursor:grabbing; outline:2px dashed rgba(13,38,128,.9); background:rgba(203,214,238,.25);
+                   box-shadow:4px 4px 0 rgba(47,44,44,.3); z-index:5; }
+.sig-ov img { width:100%; height:100%; object-fit:contain; pointer-events:none; user-select:none; -webkit-user-drag:none; }
+.sig-ov .ov-tip { position:absolute; top:-22px; left:50%; transform:translateX(-50%); white-space:nowrap;
+                  font-size:10px; font-weight:700; background:var(--ink); color:var(--paper); padding:1px 6px; opacity:0;
+                  transition:opacity .15s; pointer-events:none; }
+.sig-ov:hover .ov-tip { opacity:1; }
+.pos-chip { font-size:11px; font-weight:700; border:2px solid var(--ink); padding:2px 8px; background:var(--card); animation:stickerIn .28s cubic-bezier(.5,1.8,.5,1); }
+.pos-chip.manual { background:var(--yellow); }
+
+.pill-tabs { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+.pill { font-size:11px; font-weight:700; border:2px solid var(--ink); background:var(--card); padding:4px 10px; cursor:pointer; }
+.pill.on { background:var(--ink); color:var(--paper); }
+.pill:hover:not(.on) { background:var(--yellow); }
+
+/* ===== Toast ===== */
+#toast { position:fixed; bottom:24px; left:50%; transform:translateX(-50%) translateY(160%);
+         background:var(--ink); color:var(--paper); border:3px solid var(--ink); outline:3px solid var(--paper);
+         padding:12px 22px; font-size:14px; font-weight:700; z-index:99;
+         transition:transform .32s cubic-bezier(.3,1.4,.4,1); max-width:86vw; }
+#toast.show { transform:translateX(-50%) translateY(0); }
+#toast.err { background:var(--red); }
+
+/* 进度条 */
+.progress { height:14px; border:2px solid var(--ink); background:var(--card); margin-top:10px; display:none; }
+.progress .fill { height:100%; width:0; background:repeating-linear-gradient(45deg, var(--blue), var(--blue) 8px, var(--yellow) 8px, var(--yellow) 16px); animation:slide .5s linear infinite; }
+@keyframes slide { to { background-position:32px 0; } }
+
+.count-badge { font-size:12px; font-weight:700; background:var(--yellow); border:2px solid var(--ink); padding:2px 8px; }
+
+.file-item.active-doc { outline:3px solid var(--blue); outline-offset:-3px; background:#F4F6FB; }
+@keyframes cardIn { from { transform:translateY(14px) scale(.94); opacity:0; } to { transform:none; opacity:1; } }
+
+/* ===== 预览导航 ===== */
+.nav-pos { font-family:ui-monospace, monospace; font-size:13px; font-weight:700; background:var(--yellow); border:2px solid var(--ink); padding:1px 10px; }
+
+/* ===== 盖章进度按钮 ===== */
+.btn.stamping { position:relative; overflow:hidden; background:var(--yellow); color:var(--ink); pointer-events:none; }
+.btn .fillbar { position:absolute; left:0; top:0; bottom:0; width:0; background:rgba(13,38,128,.28); transition:width .2s; }
+.btn .btn-label { position:relative; z-index:1; }
+
+/* ===== 预览加载条 ===== */
+.preview-loading { height:8px; border:2px solid var(--ink); border-top:none; background:var(--card); display:none; }
+.preview-loading .fill { height:100%; width:30%; background:repeating-linear-gradient(45deg, var(--blue), var(--blue) 10px, var(--yellow) 10px, var(--yellow) 20px); animation:slide .6s linear infinite; }
+.preview-loading.on { display:block; }
+
+/* ===== 转换中卡片 ===== */
+.file-item.converting { outline:3px dashed var(--blue); outline-offset:-3px; animation:pulse-bg 1s ease-in-out infinite; }
+.file-item.converting .fi-name::after { content:' ⏳转换中'; font-size:10px; color:var(--blue); font-weight:700; }
+@keyframes pulse-bg { 50% { background:#E8EDF9; } }
+
+/* ===== 签名版列表 ===== */
+
+/* ===== 打印状态 ===== */
+.file-item.printing { outline:3px dashed var(--red); outline-offset:-3px; animation:shake .35s ease-in-out infinite; }
+@keyframes shake { 0%,100% { transform:translateX(0); } 25% { transform:translateX(-1.5px); } 75% { transform:translateX(1.5px); } }
+
+/* ===== 野兽派模态框 ===== */
+.modal-mask { position:fixed; inset:0; background:rgba(47,44,44,.45); z-index:90;
+              display:flex; align-items:center; justify-content:center; padding:20px;
+              animation:maskIn .18s ease; }
+@keyframes maskIn { from { opacity:0; } to { opacity:1; } }
+.modal { background:var(--card); border:var(--border); box-shadow:10px 10px 0 var(--ink);
+         max-width:520px; width:100%; padding:26px; position:relative;
+         animation:modalIn .28s cubic-bezier(.3,1.6,.4,1); }
+@keyframes modalIn { from { transform:translateY(40px) rotate(-2deg) scale(.9); opacity:0; } to { transform:none; opacity:1; } }
+.modal .m-title { font-size:18px; font-weight:700; display:flex; align-items:center; gap:10px; margin-bottom:14px; }
+.modal .m-title::before { content:''; width:10px; height:22px; background:var(--blue); border:2px solid var(--ink); }
+.modal .m-body { font-size:14px; line-height:1.7; }
+.modal .m-body b { background:var(--yellow); padding:0 4px; border:1px solid var(--ink); }
+.modal .m-actions { display:flex; gap:12px; margin-top:22px; flex-wrap:wrap; }
+.modal .m-actions .btn { flex:1; min-width:120px; }
+.modal .m-x { position:absolute; top:-14px; right:-14px; width:34px; height:34px; background:var(--red); color:#fff;
+              border:var(--border); box-shadow:3px 3px 0 var(--ink); font-size:16px; font-weight:700;
+              cursor:pointer; transform:rotate(4deg); }
+.modal .m-x:active { transform:rotate(4deg) translate(2px,2px); box-shadow:1px 1px 0 var(--ink); }
+.modal input[type=text] { width:100%; border:2px solid var(--ink); padding:10px 12px; font-size:14px; font-weight:700; background:var(--paper); margin-top:10px; }
+.modal input[type=text]:focus { outline:3px solid var(--yellow); }
+
+/* 导览步骤样式 */
+.tour-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px; }
+@media (max-width:560px){ .tour-grid{ grid-template-columns:1fr; } }
+.tour-item { border:2px solid var(--ink); padding:12px; background:var(--paper); }
+.tour-item .t-num { display:inline-block; width:24px; height:24px; background:var(--blue); color:#fff; border:2px solid var(--ink); font-size:13px; font-weight:700; text-align:center; line-height:21px; margin-right:8px; }
+.tour-item .t-head { font-size:13px; font-weight:700; margin-bottom:4px; }
+.tour-item .t-desc { font-size:11px; color:#555; line-height:1.5; }
+
+@media (prefers-reduced-motion: reduce){
+  * { animation:none !important; transition:none !important; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="logo">
+    <div class="logo-mark"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="square"><path d="M15 3l6 6L9 21H3v-6L15 3z"/><path d="M13 5l6 6"/></svg></div>
+    <div><h1>报销通</h1><span class="tag">自动转PDF · 电子签名 · 批量打印</span></div>
+  </div>
+  <div class="hdr-actions">
+    <div class="printer-chip"><span class="dot"></span><span id="printerName">打印机报到中…</span></div>
+    <button class="btn ghost sm" id="helpBtn" title="这是什么工具？怎么用？">❓ 使用指引</button>
+    <button class="btn r sm" id="clearBtn" title="清空所有已转换与签名文件">🗑 一键清空</button>
+  </div>
+</header>
+
+<!-- 工序 Tabs：点击切换左侧功能块 -->
+<div class="steps" id="steps">
+  <div class="step-tab" data-step="1"><span class="num">1</span><span>导入文件<span class="hint">拖进来就行，零门槛</span></span></div>
+  <div class="step-tab" data-step="2"><span class="num">2</span><span>电子签<span class="hint">背景自动消失术</span></span></div>
+  <div class="step-tab" data-step="3"><span class="num">3</span><span>摆放与盖章<span class="hint">预览拖着走，一键出活儿</span></span></div>
+  <div class="step-tab" data-step="4"><span class="num">4</span><span>输出打印<span class="hint">喂给打印机 · 缝材料包</span></span></div>
+</div>
+
+<div class="workbench">
+  <!-- 左列：Tab 内容（一次只亮一块） -->
+  <div id="stageCol">
+    <div class="panel stage" id="panel1" data-step="1">
+      <div class="panel-title"><span class="bar"></span>01 / 导入原始文件</div>
+      <div class="drop compact" id="drop" role="button" tabindex="0" aria-label="选择或拖拽上传文件">
+        <span class="badge-emoji">🗂️</span>
+        <div class="big">把文件砸进来 — 松手就变 PDF</div>
+        <div class="sub">文件 / 整个文件夹（含子目录）/ ZIP 均可，ZIP 会自动开箱</div>
+      </div>
+      <input type="file" id="picker" multiple style="display:none">
+      <input type="file" id="dirPicker" webkitdirectory directory multiple style="display:none">
+      <div class="row" style="margin-top:12px">
+        <button class="btn ghost sm" id="dirBtn">📁 选个文件夹</button>
+        <span id="pickHint" style="font-size:13px;font-weight:700">⚡ 全自动流水线：扔进来就转，你只管喝口水</span>
+      </div>
+      <div class="file-list" id="convertedList"><div class="empty-tip">空气中还没有文件 — 砸一个进来？</div></div>
+    </div>
+
+    <div class="panel stage" id="panel2" data-step="2" hidden>
+      <div class="panel-title"><span class="bar y"></span>02 / 签名照工坊</div>
+      <div class="sig-drop" id="sigDrop" role="button" tabindex="0" aria-label="上传签名图片">✍️ 把你的签名照丢进来<br><span style="font-size:11px;color:#666">白底最佳 · 相机拍的也行，背景自动消失术</span></div>
+      <input type="file" id="sigPicker" accept="image/*" style="display:none">
+      <div class="sig-box" id="sigBox" style="display:none"><img id="sigImg" alt="抠图后的签名"></div>
+      <div class="ctrl" style="margin-top:14px" id="sigCtrl" hidden>
+        <label class="head">抠图容差 <span class="range-val" id="tolVal">30</span></label>
+        <input type="range" id="tol" min="10" max="80" value="30">
+        <div class="row" style="margin-top:10px">
+          <button class="btn ghost sm" id="reSigBtn">↻ 重新抠图</button>
+          <button class="btn ghost sm" id="reSigUp" title="换一张签名图">⇪ 换图</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel stage" id="panel3" data-step="3" hidden>
+      <div class="panel-title"><span class="bar g"></span>03 / 签名摆放与盖章</div>
+      <div class="ctrl">
+        <label class="head">签名往哪儿放（自动找空地，默认蹲右下）</label>
+        <div class="seg" id="preferSeg">
+          <button data-v="bottom_right" class="on">右下</button>
+          <button data-v="bottom_left">左下</button>
+          <button data-v="top_right">右上</button>
+          <button data-v="top_left">左上</button>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <span class="pos-chip" id="posChip" hidden>🤖 自动避让</span>
+          <button class="btn ghost sm" id="resetPosBtn" hidden>↺ 重置为自动</button>
+        </div>
+      </div>
+      <div class="ctrl">
+        <label class="head">签名块头 <span class="range-val" id="swVal">24%</span></label>
+        <input type="range" id="sigWidth" min="10" max="50" value="24">
+      </div>
+      <div class="ctrl">
+        <label class="head">行政 Buff（可选，盖章时顺手加）</label>
+        <div class="row" style="gap:18px">
+          <label style="font-size:12px;font-weight:700;display:flex;align-items:center;gap:6px;cursor:pointer">
+            <input type="checkbox" id="optFooter" style="width:16px;height:16px;accent-color:var(--blue)">页脚「附件 第X页/共Y页」
+          </label>
+          <label style="font-size:12px;font-weight:700;display:flex;align-items:center;gap:6px;cursor:pointer" title="每页右缘等分切片，装订后拼合成完整签章，防抽页">
+            <input type="checkbox" id="optSeal" style="width:16px;height:16px;accent-color:var(--blue)">骑缝章
+          </label>
+        </div>
+      </div>
+      <div class="row">
+        <button class="btn y" id="stampBtn" disabled><span class="fillbar" id="stampFill"></span><span class="btn-label" id="stampLabel">🖨️ 批量盖章 → 生成签名版</span></button>
+        <span class="count-badge" id="stampCount">已选 0</span>
+      </div>
+    </div>
+
+    <div class="panel stage" id="panel4" data-step="4" hidden>
+      <div class="panel-title"><span class="bar r"></span>04 / 签名版输出 · 批量打印</div>
+      <div class="row" style="margin-bottom:14px">
+        <button class="btn r" id="printSignedBtn">🔥 打印全部签名版</button>
+        <button class="btn ghost" id="printSelBtn">打印当前勾选</button>
+        <button class="btn" id="mergeBtn" title="勾选的文件按列表顺序合并成一份，自动生成封面清单">📑 合并成材料包</button>
+      </div>
+      <div class="file-list" id="signedList"><div class="empty-tip">签名版工厂还没开工 — 盖个章先？</div></div>
+    </div>
+  </div>
+
+  <!-- 右列：预览台 -->
+  <div class="preview-frame" id="previewFrame">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+      <span style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.5px">👁 试穿预览 / LIVE PREVIEW</span>
+      <span class="pill-tabs" id="previewMode" style="margin-top:0">
+        <span class="pill on" data-m="preview">签名试穿</span>
+        <span class="pill" data-m="raw">原始页</span>
+      </span>
+    </div>
+    <div class="doc-label" id="docLabel">未选择文档</div>
+    <div class="preview-canvas" id="previewCanvas">
+      <div class="ph">这里是签名试衣镜 👀<br>点左边任意文件，上身效果立刻安排</div>
+    </div>
+    <div class="preview-loading" id="previewLoading"><div class="fill"></div></div>
+    <div class="row" style="margin-top:12px;justify-content:space-between">
+      <button class="btn ghost sm" id="prevPdfBtn" disabled>← 上一张</button>
+      <span class="nav-pos" id="navPos">– / –</span>
+      <button class="btn ghost sm" id="nextPdfBtn" disabled>下一张 →</button>
+    </div>
+    <div style="font-size:11px;color:#666;margin-top:8px">💡 预览里的签名能直接<b style="background:var(--yellow);border:1px solid var(--ink);padding:0 3px">拖着走</b> 🤏 — 拖到哪儿，所有文件就盖哪儿</div>
+  </div>
+</div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const state = { converted: [], signed: [], selected: new Set(), sigReady: false, sigRaw: null,
+                previewMode: 'preview', currentPdf: null, printed: new Set(),
+                stage: 1,
+                pos: null,            // 手动位置 [xRatio, yRatio]（null=自动避让）
+                sigAspect: 1, renderedNames: new Set() };
+
+/* ================= Toast ================= */
+function toast(msg, err = false, ms = 2800) {
+  const t = $('toast');
+  t.textContent = msg; t.className = '';
+  void t.offsetWidth;   // 重启入场动画
+  t.className = 'show' + (err ? ' err' : '');
+  clearTimeout(t._t); t._t = setTimeout(() => t.className = '', ms);
+}
+
+/* ================= 野兽派模态框（替代 confirm/prompt） ================= */
+function openModal({ title, bodyHTML, actions = [], allowMaskClose = true }) {
+  const mask = document.createElement('div');
+  mask.className = 'modal-mask';
+  mask.innerHTML = `<div class="modal" role="dialog" aria-label="${title}">
+    <button class="m-x" aria-label="关闭">✕</button>
+    <div class="m-title">${title}</div>
+    <div class="m-body">${bodyHTML}</div>
+    <div class="m-actions"></div>
+  </div>`;
+  const close = () => { mask.style.animation = 'maskIn .15s ease reverse forwards'; setTimeout(() => mask.remove(), 140); };
+  const actBox = mask.querySelector('.m-actions');
+  actions.forEach(a => {
+    const b = document.createElement('button');
+    b.className = 'btn ' + (a.cls || 'ghost');
+    b.textContent = a.label;
+    b.onclick = () => { const keep = a.onClick && a.onClick(mask); if (keep !== false) close(); };
+    actBox.appendChild(b);
+  });
+  mask.querySelector('.m-x').onclick = close;
+  if (allowMaskClose) mask.addEventListener('click', e => { if (e.target === mask) close(); });
+  document.addEventListener('keydown', function esc(e) {
+    if (e.key === 'Escape') { close(); document.removeEventListener('keydown', esc); }
+  }, { once: true });
+  document.body.appendChild(mask);
+  const inp = mask.querySelector('input[type=text]');
+  if (inp) { inp.focus(); inp.select(); }
+  return mask;
+}
+
+/* ================= 防抖 ================= */
+function debounce(fn, ms = 350) {
+  let t; const wrapped = (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+  wrapped.cancel = () => clearTimeout(t);
+  return wrapped;
+}
+
+/* ================= 步骤指示器 ================= */
+/* ================= 工序 Tab 切换（左侧功能块随之切换，页面不动） ================= */
+function gotoStage(n) {
+  state.stage = n;
+  document.querySelectorAll('.panel.stage').forEach(p => { p.hidden = p.dataset.step != n; });
+  document.querySelectorAll('.step-tab').forEach(t => t.classList.remove('active'));
+  const cur = document.querySelector(`.step-tab[data-step="${n}"]`);
+  if (cur) cur.classList.add('active');
+}
+document.querySelectorAll('.step-tab').forEach(t => {
+  t.addEventListener('click', () => gotoStage(t.dataset.step));
+});
+function setStep(n, done) {
+  const tab = document.querySelector(`.step-tab[data-step="${n}"]`);
+  if (tab) tab.classList.toggle('done', !!done);
+}
+
+/* ================= 拖拽绑定 ================= */
+function bindDrop(dropEl, pickerEl, onFiles) {
+  dropEl.onclick = () => pickerEl.click();
+  dropEl.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickerEl.click(); } };
+  pickerEl.onchange = () => { onFiles([...pickerEl.files]); pickerEl.value = ''; };
+  dropEl.ondragover = e => { e.preventDefault(); dropEl.classList.add('hover'); };
+  dropEl.ondragleave = () => dropEl.classList.remove('hover');
+  dropEl.ondrop = e => { e.preventDefault(); dropEl.classList.remove('hover'); onFiles([...e.dataTransfer.files]); };
+}
+
+/* 递归展开拖入的文件夹（DataTransferItem → FileSystemEntry） */
+async function collectDroppedFiles(dt) {
+  const out = [];
+  const walkEntry = async (entry, path) => {
+    if (!entry) return;
+    if (entry.isFile) {
+      const file = await new Promise((res, rej) => entry.file(res, rej));
+      file.relPath = path + entry.name;   // 记住相对路径，供展示/过滤用
+      out.push(file);
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      let batch;
+      do {  // readEntries 每次最多吐 100 条，需循环读到空
+        batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+        for (const child of batch) await walkEntry(child, path + entry.name + '/');
+      } while (batch.length);
+    }
+  };
+  const entries = [...dt.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (!entries.length) return [...dt.files];   // 降级：普通文件
+  await Promise.all(entries.map(en => walkEntry(en, '')));
+  return out;
+}
+
+/* ================= 01 导入（逐文件 + 卡片状态动画） ================= */
+async function autoConvert(files) {
+  if (!files || !files.length) return;
+  const total = files.length;
+  let okN = 0, failN = 0;
+  const firstNew = validConverted().length;
+  $('drop').classList.add('busy');
+  for (let i = 0; i < total; i++) {
+    const phName = (files[i].name || `文件${i + 1}`).replace(/\.[^.]+$/, '').slice(0, 40);
+    state.converted.push({ name: phName, title: files[i].name, pending: true });
+    renderConverted();
+    const card = $('convertedList').querySelector(`.file-item[data-idx="${state.converted.length - 1}"]`);
+    if (card) card.classList.add('converting');
+    $('pickHint').textContent = `⏳ 魔法进行中 ${i + 1} / ${total}：${(files[i].name || '').slice(0, 34)}`;
+    const fd = new FormData();
+    fd.append('files', files[i]);
+    try {
+      const r = await fetch('/upload', { method: 'POST', body: fd });
+      const d = await r.json();
+      const ok = d.converted || [];
+      const bad = d.failed || [];
+      okN += ok.length; failN += bad.length;
+      state.converted.splice(state.converted.length - 1, 1, ...ok);
+      if (bad.length) state.converted.push(...bad.map(b => ({ name: ((b.orig || '未知').split('/').pop()).replace(/\.[^.]+$/, '').slice(0, 40), title: '', failed: true })));
+    } catch (e) {
+      failN++;
+      state.converted.splice(state.converted.length - 1, 1, { name: phName, title: '', failed: true });
+    }
+    renderConverted();
+  }
+  $('drop').classList.remove('busy');
+  setStep(1, okN > 0);
+  if (okN) {
+    const list = validConverted();
+    selectPdf(list[Math.min(firstNew, list.length - 1)].name + '.pdf');
+    gotoStage(2); setStep(2, false);   // 导入完成，直接切到签名工序
+  }
+  $('pickHint').textContent = `✓ ${okN} 个出炉${failN ? ` / ${failN} 个翻车` : ''} — 想追加随时砸`;
+  toast(okN ? `⚡ ${okN}/${total} 个文件修炼成型` : '全军覆没，一个都没转成 😵', failN > 0);
+}
+/* 主投放区：文件/多文件/文件夹/ZIP 一把梭（含相对路径过滤） */
+const CLIENT_OK_EXT = /\.(pdf|docx?|wps|pptx?|xlsx?|txt|rtf|png|jpe?g|bmp|webp|gif|tiff?|zip)$/i;
+function isUsable(f) {
+  const n = (f.relPath || f.name || '').toLowerCase();
+  if (/(^|\/)\.[^/]/.test(f.relPath || '')) return false;         // 隐藏文件（.DS_Store 等）
+  return CLIENT_OK_EXT.test(n);
+}
+bindDrop($('drop'), $('picker'), autoConvert);
+$('drop').ondrop = async e => {   // 覆盖 bindDrop 的简易版：支持文件夹递归
+  e.preventDefault(); $('drop').classList.remove('hover');
+  const files = await collectDroppedFiles(e.dataTransfer);
+  const usable = files.filter(isUsable);
+  const skipped = files.length - usable.length;
+  if (skipped) toast(`🧹 ${skipped} 个不认识的文件已自动跳过（如 .DS_Store）`, false, 2200);
+  if (!usable.length) return toast('这个文件夹里没找到能处理的文件 🫥', true);
+  autoConvert(usable);
+};
+$('dirBtn').onclick = () => $('dirPicker').click();
+$('dirPicker').onchange = () => {
+  const files = [...$('dirPicker').files].filter(isUsable);
+  const total = $('dirPicker').files.length;
+  $('dirPicker').value = '';
+  if (!files.length) return toast('这个文件夹里没找到能处理的文件 🫥', true);
+  if (total > files.length) toast(`🧹 ${total - files.length} 个杂项已跳过，进车间的是 ${files.length} 个`, false, 2400);
+  autoConvert(files);
+};
+
+function renderConverted() {
+  const box = $('convertedList');
+  if (!state.converted.length) {
+    box.innerHTML = '<div class="empty-tip">空气中还没有文件 — 砸一个进来？</div>'; return;
+  }
+  box.innerHTML = state.converted.map((r, i) => {
+    const pdf = r.name + '.pdf';
+    const signedName = r.name + '_signed.pdf';
+    const isSigned = state.signed.some(s => s.endsWith(signedName));
+    const active = state.currentPdf === pdf;
+    const isNew = !state.renderedNames.has(r.name + (r.failed ? '!f' : ''));
+    state.renderedNames.add(r.name + (r.failed ? '!f' : ''));
+    const statusChip = r.failed ? '<span class="sticker fail">翻车了</span>'
+      : (r.pending ? '' : (isSigned ? '<span class="sticker signed">已签名</span>' : '<span class="sticker info">就绪</span>'));
+    return `<div class="file-item${active ? ' active-doc' : ''}" data-pdf="${encodeURIComponent(pdf)}" data-idx="${i}"${isNew ? ` style="animation-delay:${Math.min(i * 40, 320)}ms"` : ''}>
+      <input type="checkbox" ${r.failed || r.pending ? 'disabled' : 'checked'} aria-label="选择 ${r.name}">
+      <span class="idx">${i + 1}</span>
+      <span class="name" title="${r.title || r.name}">${r.failed ? '❌ ' : ''}${r.name}</span>
+      <span class="fi-actions">
+        ${statusChip}
+        ${r.failed || r.pending ? '' : `<button class="btn sm ghost preview-this" data-pdf="${encodeURIComponent(pdf)}">👁 预览</button>`}
+      </span>
+    </div>`;
+  }).join('');
+  syncSelection();
+  updateNav();
+}
+$('convertedList').addEventListener('click', e => {
+  const btn = e.target.closest('.preview-this');
+  if (!btn) return;
+  if (btn.dataset.signed) { viewSigned(decodeURIComponent(btn.dataset.signed)); }
+  else { selectPdf(decodeURIComponent(btn.dataset.pdf)); }
+});
+$('convertedList').addEventListener('change', syncSelection);
+function syncSelection() {
+  state.selected = new Set([...document.querySelectorAll('#convertedList input:checked')].map(c =>
+    c.closest('.file-item').dataset.pdf));
+  $('stampCount').textContent = `已选 ${state.selected.size}`;
+  $('stampBtn').disabled = !state.selected.size || !state.sigReady;
+}
+function validConverted() { return state.converted.filter(r => !r.failed && !r.pending); }
+
+/* ================= 02 电子签 ================= */
+bindDrop($('sigDrop'), $('sigPicker'), files => { state.sigRaw = files[0]; doSig(); });
+$('tol').oninput = () => $('tolVal').textContent = $('tol').value;
+$('reSigBtn').onclick = () => doSig();
+$('reSigUp').onclick = () => { $('sigDrop').style.display = ''; $('sigPicker').click(); };
+async function doSig() {
+  if (!state.sigRaw) return;
+  const fd = new FormData();
+  fd.append('file', state.sigRaw);
+  fd.append('tol', $('tol').value);
+  toast('🪄 施展背景消失术…');
+  const r = await fetch('/signature', { method: 'POST', body: fd });
+  const d = await r.json();
+  if (d.ok) {
+    state.sigReady = true;
+    $('sigDrop').style.display = 'none';
+    $('sigBox').style.display = 'flex';
+    $('sigImg').src = '/signature/current?_=' + Date.now();
+    // 读取签名宽高比供浮层缩放使用
+    const probe = new Image();
+    probe.onload = () => { state.sigAspect = probe.naturalHeight / probe.naturalWidth; };
+    probe.src = $('sigImg').src;
+    $('sigCtrl').hidden = false;
+    setStep(2, true); gotoStage(3);   // 签名就绪，切到摆放工序
+    syncSelection();
+    refreshPreview();
+    toast('✓ 签名出炉！右边试衣镜已更新 — 不满意可以拖着跑');
+  } else toast('抠图失败：' + d.error, true);
+}
+
+/* ================= 03 签名摆放（自动偏好 + 手动拖动复用） ================= */
+function bindSeg(segId, cb) {
+  $(segId).addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.classList.contains('on')) return;
+    $(segId).querySelectorAll('button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on'); cb(b.dataset.v);
+  });
+}
+bindSeg('preferSeg', v => {
+  if (state.pos) { toast('当前为手动定位模式 — 点「重置为自动」恢复自动避让', false, 2400); return; }
+  if (!state.sigReady) { toast('提示：先给工具一张签名照，它才知道往哪儿盖 📸', false, 1800); }
+  debouncedPreview();
+});
+$('resetPosBtn').onclick = () => {
+  state.pos = null;
+  updatePosChip();
+  debouncedPreview.cancel();
+  refreshPreview();
+  toast('↺ 撒手不管了 — 签名自己会找空地蹲下（默认右下）');
+};
+function updatePosChip() {
+  const chip = $('posChip'), reset = $('resetPosBtn');
+  if (state.sigReady) {
+    chip.hidden = false; reset.hidden = !state.pos;
+    chip.className = 'pos-chip' + (state.pos ? ' manual' : '');
+    chip.textContent = state.pos ? '✋ 你说了算 · 全文件跟队' : '🤖 自动找空地蹲';
+  } else { chip.hidden = true; reset.hidden = true; }
+}
+$('sigWidth').oninput = () => {
+  $('swVal').textContent = $('sigWidth').value + '%';
+  const ov = currentOverlay();
+  if (ov) { resizeOverlay(ov); }
+  else if (state.sigReady) debouncedPreview();
+};
+function currentOverlay() { return $('previewCanvas').querySelector('.sig-ov'); }
+function resizeOverlay(ov) {
+  const page = ov.parentElement.querySelector('img.page');
+  if (!page || !page.offsetWidth) return;
+  const w = ($('sigWidth').value / 100) * page.offsetWidth;
+  const h = w * state.sigAspect;
+  ov.style.width = w + 'px'; ov.style.height = h + 'px';
+  if (state.pos) {
+    ov.style.left = (state.pos[0] * page.offsetWidth) + 'px';
+    ov.style.top = (state.pos[1] * page.offsetHeight) + 'px';
+  }
+}
+
+/* ================= 预览台 ================= */
+const debouncedPreview = debounce(refreshPreview, 350);
+let previewSeq = 0;
+
+/* 单图模式（原始页 / 签名版查看） */
+function setPreviewImage(url) {
+  const seq = ++previewSeq;
+  const img = new Image();
+  img.alt = '预览';
+  img.onload = img.onerror = () => {
+    if (seq !== previewSeq) return;
+    $('previewCanvas').innerHTML = '';
+    $('previewCanvas').appendChild(img);
+  };
+  img.src = url;
+}
+
+/* 图层模式：页面渲染（视口内等比缩放）+ 可拖拽签名浮层 */
+function setPreviewLayers(pageDataUrl, posRect) {
+  const seq = ++previewSeq;
+  const page = new Image();
+  page.className = 'page';
+  page.alt = '页面预览';
+  page.onload = page.onerror = () => {
+    if (seq !== previewSeq) return;
+    const canvas = $('previewCanvas');
+    canvas.innerHTML = '';
+    const holder = document.createElement('div');
+    holder.className = 'page-holder';
+    const fit = document.createElement('div');
+    fit.className = 'page-fit';
+    fit.appendChild(page);
+    if (posRect) {
+      const ov = document.createElement('div');
+      ov.className = 'sig-ov';
+      ov.innerHTML = `<span class="ov-tip">拖我！拖到哪儿，全文件跟到哪儿 🤏</span><img src="/signature/current" alt="签名">`;
+      fit.appendChild(ov);
+      holder.appendChild(fit);
+      requestAnimationFrame(() => {
+        const pw = page.offsetWidth, ph = page.offsetHeight;
+        const [x, y, w, h] = posRect;
+        ov.style.width = (w * pw) + 'px';
+        ov.style.height = (h * ph) + 'px';
+        ov.style.left = (x * pw) + 'px';
+        ov.style.top = (y * ph) + 'px';
+        bindOverlayDrag(ov, page);
+      });
+    } else {
+      holder.appendChild(fit);
+    }
+    canvas.appendChild(holder);
+  };
+  page.src = pageDataUrl;
+}
+
+/* 浮层拖拽：document 级监听（不依赖 setPointerCapture，兼容 Safari/WebKit），
+   mouse+pointer 双轨兜底，热区扩到 min 60x44px */
+function bindOverlayDrag(ov, page) {
+  const stopNative = e => e.preventDefault();   // 拦截原生图片拖放
+  ov.addEventListener('dragstart', stopNative);
+  ov.querySelectorAll('img').forEach(m => { m.draggable = false; m.addEventListener('dragstart', stopNative); });
+
+  let drag = null;
+  const begin = (x, y) => {
+    const pr = ov.getBoundingClientRect(), pager = page.getBoundingClientRect();
+    drag = { offX: x - pr.left, offY: y - pr.top, pager };
+    ov.classList.add('grabbing');
+  };
+  const move = (x, y) => {
+    if (!drag) return;
+    let nx = x - drag.pager.left - drag.offX;
+    let ny = y - drag.pager.top - drag.offY;
+    nx = Math.max(0, Math.min(nx, drag.pager.width - ov.offsetWidth));
+    ny = Math.max(0, Math.min(ny, drag.pager.height - ov.offsetHeight));
+    ov.style.left = nx + 'px'; ov.style.top = ny + 'px';
+  };
+  const finish = () => {
+    if (!drag) return;
+    drag = null;
+    ov.classList.remove('grabbing');
+    const pr = ov.getBoundingClientRect(), pager = page.getBoundingClientRect();
+    state.pos = [
+      Math.max(0, Math.min((pr.left - pager.left) / pager.width, 1)),
+      Math.max(0, Math.min((pr.top - pager.top) / pager.height, 1)),
+    ];
+    updatePosChip();
+    setStep(3, true);
+    toast('✋ 就盖这儿了！所有文件都听这个位置的', false, 2200);
+  };
+
+  // pointer 双轨（pointer 优先）+ document 级 move/up：Safari 下 capture 不可靠，改全局监听
+  ov.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    try { ov.setPointerCapture(e.pointerId); } catch (_) {}
+    begin(e.clientX, e.clientY);
+  });
+  ov.addEventListener('mousedown', e => { if (!drag) { e.preventDefault(); begin(e.clientX, e.clientY); } });
+  document.addEventListener('pointermove', e => { if (drag && e.pointerType) move(e.clientX, e.clientY); }, { passive: true });
+  document.addEventListener('mousemove', e => { if (drag) move(e.clientX, e.clientY); }, { passive: true });
+  document.addEventListener('pointerup', finish);
+  document.addEventListener('pointerpointercancel', finish);
+  document.addEventListener('mouseup', finish);
+}
+
+$('previewMode').addEventListener('click', e => {
+  const p = e.target.closest('.pill'); if (!p) return;
+  setPreviewMode(p.dataset.m);
+  debouncedPreview();
+});
+function currentSeg(segId) { return $(segId).querySelector('button.on').dataset.v; }
+function selectPdf(pdf) {
+  state.currentPdf = pdf; state.viewingSigned = null;
+  setPreviewMode('preview');
+  renderConverted();
+  refreshPreview();
+}
+function viewSigned(name) {
+  state.viewingSigned = name; setPreviewMode('preview');
+  $('docLabel').textContent = name;
+  setPreviewImage('/render/signed/' + encodeURIComponent(name));
+}
+function setPreviewMode(m) {
+  state.previewMode = m;
+  document.querySelectorAll('#previewMode .pill').forEach(x => x.classList.toggle('on', x.dataset.m === m));
+}
+
+/* ---------- 预览导航 ---------- */
+function navTarget() {
+  if (!state.currentPdf) return -1;
+  return validConverted().findIndex(r => r.name + '.pdf' === state.currentPdf);
+}
+function updateNav() {
+  const list = validConverted();
+  const n = list.length;
+  const i = navTarget();
+  const realI = i >= 0 ? list.findIndex(r => r.name + '.pdf' === state.currentPdf) : -1;
+  $('navPos').textContent = n ? `${realI >= 0 ? realI + 1 : '–'} / ${n}` : '– / –';
+  $('prevPdfBtn').disabled = realI <= 0;
+  $('nextPdfBtn').disabled = realI < 0 || realI >= n - 1;
+}
+function stepPdf(delta) {
+  const list = validConverted();
+  const n = list.length;
+  if (!n) return toast('列表空空如也 — 先扔几个文件进来 📂', true);
+  let i = list.findIndex(r => r.name + '.pdf' === state.currentPdf);
+  if (i < 0) i = 0;
+  const next = Math.max(0, Math.min(n - 1, i + delta));
+  selectPdf(list[next].name + '.pdf');
+}
+$('prevPdfBtn').onclick = () => stepPdf(-1);
+$('nextPdfBtn').onclick = () => stepPdf(1);
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input, textarea') || document.querySelector('.modal-mask')) return;
+  if (e.key === 'ArrowLeft') stepPdf(-1);
+  if (e.key === 'ArrowRight') stepPdf(1);
+});
+
+async function refreshPreview() {
+  if (state.viewingSigned) { viewSigned(state.viewingSigned); return; }
+  if (!state.currentPdf) return;
+  const isRaw = state.previewMode === 'raw' || !state.sigReady;
+  if (isRaw) {
+    $('docLabel').textContent = state.currentPdf;
+    $('previewLoading').classList.remove('on');
+    setPreviewImage('/render/output/' + encodeURIComponent(state.currentPdf));
+    return;
+  }
+  const signedUrl = state.currentPdf.replace(/\.pdf$/, '_signed.pdf');
+  const isSigned = state.signed.some(s => s.endsWith(signedUrl));
+  $('docLabel').textContent = state.currentPdf + (isSigned ? '（已有签名版，以下为试穿）' : '');
+  $('previewLoading').classList.add('on');
+  const body = JSON.stringify({
+    pdf: state.currentPdf,
+    pages: 'last',
+    prefer: currentSeg('preferSeg'),
+    sig_width: $('sigWidth').value / 100,
+    pos: state.pos,
+  });
+  const seq = ++previewSeq;
+  try {
+    const r = await fetch('/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+    const d = await r.json();
+    if (!r.ok || !d.ok) { if (seq === previewSeq) toast('预览失败 — 检查文件与签名', true); return; }
+    // 过期响应丢弃：seq 已被 setPreviewLayers 递增时放弃本帧
+    setPreviewLayers('data:image/png;base64,' + d.img, d.pos);
+    setStep(3, true); setStep(4, false);
+  } catch (e) {
+    if (seq === previewSeq) toast('预览失败：' + e.message, true);
+  } finally {
+    $('previewLoading').classList.remove('on');
+  }
+}
+
+/* ================= 批量盖章（进度条 + 逐个反馈） ================= */
+$('stampBtn').onclick = async () => {
+  const pdfs = [...state.selected];
+  if (!pdfs.length) return toast('一个都没勾，盖章工具很为难 🤷', true);
+  if (!state.sigReady) return toast('巧妇难为无米之炊 — 先上传签名再盖章 ✍️', true);
+  const btn = $('stampBtn'), fill = $('stampFill'), label = $('stampLabel');
+  const params = { pages: 'last', prefer: currentSeg('preferSeg'),
+                   sig_width: $('sigWidth').value / 100, pos: state.pos };
+  btn.classList.add('stamping'); btn.disabled = true;
+  let okCount = 0, failCount = 0;
+  // 统一 JSON 解析：后端报错时会返回 HTML（<!doctype ...），不能让整批崩掉
+  const parseJSON = async r => {
+    const text = await r.text();
+    try { return JSON.parse(text); }
+    catch (_) { return { ok: false, error: text.slice(0, 120) || ('HTTP ' + r.status) }; }
+  };
+  for (let i = 0; i < pdfs.length; i++) {
+    label.textContent = `⏳ 第 ${i + 1} / ${pdfs.length} 个盖章中…（已出 ${okCount}）`;
+    fill.style.width = ((i) / pdfs.length * 100) + '%';
+    try {
+      const r = await fetch('/stamp', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pdfs: [pdfs[i]], ...params })
+      });
+      const d = await parseJSON(r);
+      let ok = (d.results || []).filter(x => x.ok);
+      const wantFooter = $('optFooter').checked, wantSeal = $('optSeal').checked;
+      if (ok.length && (wantFooter || wantSeal)) {
+        label.textContent = `⏳ 第 ${i + 1} / ${pdfs.length} 个 · 行政加工（页脚/骑缝）…`;
+        const r2 = await fetch('/admin_process', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ files: [ok[0].pdf], footer: wantFooter, side_seal: wantSeal })
+        });
+        const d2 = await parseJSON(r2);
+        const ok2 = (d2.results || []).filter(x => x.ok);
+        if (ok2.length) {
+          state.signed = state.signed.filter(s => s !== ok[0].pdf.split('/').pop());
+          state.signed = [...new Set([...state.signed, ok2[0].pdf.split('/').pop()])];
+          ok = ok2;
+        }
+      }
+      if (ok.length) {
+        okCount += ok.length;
+        state.signed = [...new Set([...state.signed, ...ok.map(x => x.pdf.split('/').pop())])];
+        renderConverted(); renderSigned();
+      } else {
+        failCount++;
+        console.warn('盖章失败:', pdfs[i], d.error || (d.results || []).map(x => x.msg).join(';'));
+      }
+    } catch (e) {
+      failCount++;
+      console.warn('盖章异常:', pdfs[i], e);
+    }
+    fill.style.width = ((i + 1) / pdfs.length * 100) + '%';
+    label.textContent = `✓ ${i + 1} / ${pdfs.length} 完成！`;
+  }
+  setStep(4, okCount > 0);
+  if (okCount) gotoStage(4);   // 盖章完成，切到输出工序
+  toast(okCount
+    ? `✓ 签名版 ${okCount}/${pdfs.length} 个新鲜出炉${failCount ? `（${failCount} 个翻车）` : ''}`
+    : '一个都没盖上 😵', okCount === 0);
+  btn.classList.remove('stamping'); btn.disabled = !state.selected.size || !state.sigReady;
+  fill.style.width = '0';
+  label.textContent = '🖨️ 批量盖章 → 出签名版';
+};
+function renderSigned() {
+  const box = $('signedList');
+  if (!state.signed.length) {
+    box.innerHTML = '<div class="empty-tip">签名版工厂还没开工 — 盖个章先？</div>'; return;
+  }
+  box.innerHTML = state.signed.map((p, i) => {
+    const printed = state.printed.has(p);
+    return `<div class="file-item" data-sname="${encodeURIComponent(p)}" style="animation-delay:${Math.min(i * 40, 320)}ms">
+      <span class="idx">${i + 1}</span>
+      <span class="name"><a href="/signed/${encodeURIComponent(p)}" target="_blank">${p}</a></span>
+      <span class="fi-actions">
+        ${printed ? '<span class="sticker ok">已打印</span>' : '<span class="sticker info">待打印</span>'}
+        <button class="btn sm ghost preview-this" data-signed="${encodeURIComponent(p)}">👁</button>
+        <button class="btn sm r print-one" data-pdf="signed/${p}">🖨</button>
+      </span>
+    </div>`;
+  }).join('');
+}
+$('signedList').addEventListener('click', e => {
+  const pv = e.target.closest('.preview-this');
+  const po = e.target.closest('.print-one');
+  if (pv) viewSigned(decodeURIComponent(pv.dataset.signed));
+  if (po) doPrint([po.dataset.pdf]);
+});
+
+/* ================= 04 打印（模态确认 + 逐份动画） ================= */
+$('printSignedBtn').onclick = () => doPrint(state.signed.map(p => 'signed/' + p));
+$('printSelBtn').onclick = () => {
+  const list = [...state.selected].map(p => {
+    const s = p.replace(/\.pdf$/, '_signed.pdf');
+    return state.signed.includes(s) ? 'signed/' + s : 'output/' + p;
+  });
+  doPrint(list);
+};
+async function doPrint(pdfs) {
+  if (!pdfs || !pdfs.length) return toast('打印机在待命，但你没给它派活 🖨️', true);
+  openModal({
+    title: `🖨 确认打印 ${pdfs.length} 份`,
+    bodyHTML: `打印机已就位 🖨️ — 准备吃下 <b>${pdfs.length} 份 PDF</b>，带着签名直接吐到纸面上。<br>先让它们排队，一份一份来。`,
+    actions: [
+      { label: '取消', cls: 'ghost' },
+      { label: `🖨 喂给打印机`, cls: 'r', onClick: () => runPrint(pdfs) },
+    ],
+  });
+}
+async function runPrint(pdfs) {
+  let okN = 0;
+  for (let i = 0; i < pdfs.length; i++) {
+    const p = pdfs[i];
+    const card = $('signedList').querySelector(`.file-item[data-sname="${encodeURIComponent(p.replace(/^signed\//, ''))}"]`);
+    if (card) { card.classList.add('printing'); card.querySelector('.fi-actions').innerHTML = `<span class="sticker info">🖨 ${i + 1}/${pdfs.length} 发送中…</span>`; }
+    try {
+      const r = await fetch('/print', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pdfs: [p] }) });
+      const d = await r.json();
+      if (d.ok && d.results[0]?.ok) { okN++; if (p.startsWith('signed/')) state.printed.add(p.slice(7)); }
+    } catch (e) { /* 单份失败继续下一份 */ }
+    if (card) card.classList.remove('printing');
+    renderSigned();
+  }
+  toast(`🖨 ${okN}/${pdfs.length} 份已喂给打印机，坐等出纸`, okN < pdfs.length, 5000);
+  setStep(4, okN === pdfs.length);
+}
+
+/* ================= 合并材料包（模态输入事项名） ================= */
+$('mergeBtn').onclick = () => {
+  const list = [...state.selected];
+  if (list.length < 2) return toast('一个文件用不着拼 — 勾 2 个以上才能拼材料包 📑', true);
+  openModal({
+    title: '📑 拼一份材料包',
+    bodyHTML: `把 <b>${list.length} 份 PDF</b> 按列表顺序缝成一份，开头自动附赠封面清单（谁在第几页、一共几页，写得明明白白）。<input type="text" id="mergeTitle" placeholder="这份材料叫啥？如：10月差旅报销材料" value="报销材料">`,
+    actions: [
+      { label: '取消', cls: 'ghost' },
+      { label: '🧵 缝合！', cls: '', onClick: mask => { doMerge(list, mask.querySelector('#mergeTitle').value); } },
+    ],
+  });
+};
+async function doMerge(list, title) {
+  const btn = $('mergeBtn');
+  btn.disabled = true; btn.textContent = '⏳ 合并中…';
+  const ordered = validConverted().map(r => r.name + '.pdf').filter(p => list.includes(p));
+  try {
+    const r = await fetch('/merge', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ files: ordered, title })
+    });
+    const d = await r.json();
+    if (d.ok) {
+      state.signed = [...new Set([...state.signed, d.name + '.pdf'])];
+      renderSigned();
+      toast(`📑 材料包缝合完成：${d.pages} 页（封面清单已附赠）`);
+    } else toast('合并失败：' + d.error, true);
+  } catch (e) { toast('合并失败：' + e.message, true); }
+  btn.disabled = false; btn.textContent = '📑 合并成材料包';
+}
+
+/* ================= 一键清空（模态确认） ================= */
+$('clearBtn').onclick = () => {
+  const n = state.converted.length + state.signed.length;
+  openModal({
+    title: '🗑 大扫除时间',
+    bodyHTML: `把工作台上的 <b>${n || '全部'} 个</b>PDF、签名版和当前签名图全部扫进碎纸机 🗑️ — <b>扫完就没了，捞不回来那种</b>。<br>放心：你硬盘里的原始文件一根毫毛都不动。`,
+    actions: [
+      { label: '取消', cls: 'ghost' },
+      { label: '🔥 扫！', cls: 'r', onClick: () => runClear() },
+    ],
+  });
+};
+async function runClear() {
+  const r = await fetch('/clear', { method: 'POST' });
+  const d = await r.json();
+  if (!d.ok) return toast('清空失败：' + d.error, true);
+  state.converted = []; state.signed = []; state.selected = new Set();
+  state.sigReady = false; state.sigRaw = null; state.viewingSigned = null;
+  state.currentPdf = null; state.printed = new Set(); state.pos = null;
+  state.renderedNames = new Set();
+  $('convertedList').innerHTML = '<div class="empty-tip">空气中还没有文件 — 砸一个进来？</div>';
+  $('signedList').innerHTML = '<div class="empty-tip">签名版工厂还没开工 — 盖个章先？</div>';
+  $('previewCanvas').innerHTML = '<div class="ph">这里是签名试衣镜 👀<br>点左边任意文件，上身效果立刻安排</div>';
+  $('docLabel').textContent = '未选择文档';
+  $('sigDrop').style.display = ''; $('sigBox').style.display = 'none';
+  $('sigCtrl').hidden = true; $('stampCount').textContent = '已选 0';
+  $('stampBtn').disabled = true;
+  updatePosChip();
+  document.querySelectorAll('.step-tab').forEach(t => t.classList.remove('done', 'active'));
+  setStep(1, false); gotoStage(1);
+  toast(`🗑 大扫除完毕：${d.removed} 个文件已消失，工作台焕然一新`);
+}
+
+/* ================= 使用指引（首次自动弹出，可随时打开） ================= */
+function showTour(first) {
+  openModal({
+    title: first ? '👋 欢迎使用报销通' : '❓ 这工具怎么用',
+    bodyHTML: `<div style="margin-bottom:6px">一句话：<b>文件丢进来 → 变成标准 PDF → 盖上你的大名 → 打印机直接干活</b>。报销、采购材料从此告别手动整理。</div>
+    <div class="tour-grid">
+      <div class="tour-item"><div class="t-head"><span class="t-num">1</span>砸文件进来</div><div class="t-desc">PDF / Word / PPT / Excel / 图片 / ZIP / 整个文件夹，拖进来就行 — ZIP 自动拆包、文件夹连子目录一起收、名字也会自动整理得明明白白</div></div>
+      <div class="tour-item"><div class="t-head"><span class="t-num">2</span>给个签名</div><div class="t-desc">白纸签名拍张照丢上来，背景自动消失（真的，不用你抠）</div></div>
+      <div class="tour-item"><div class="t-head"><span class="t-num">3</span>试穿看效果</div><div class="t-desc">右边就是试衣镜：签名默认蹲右下空地，<b>不满意直接拖着走 🤏</b>，拖到哪儿所有文件跟到哪儿</div></div>
+      <div class="tour-item"><div class="t-head"><span class="t-num">4</span>盖章开打</div><div class="t-desc">批量盖章一键出签名版，顺手还能加「附件 第X页」页脚、骑缝章，多份材料拼成带封面清单的材料包，然后喂给打印机</div></div>
+    </div>
+    <div style="font-size:11px;color:#666;margin-top:12px">💡 彩蛋：顶部 1-2-3-4 是工序 Tab，点谁左侧就换谁的内容；预览支持 ←/→ 键翻页；一切都在你电脑上跑，文件不出门</div>`,
+    actions: [
+      ...(first ? [] : [{ label: '关闭', cls: 'ghost' }]),
+      { label: first ? '🚀 走起' : '👌 学到了', cls: '', onClick: () => {
+          if (first) localStorage.setItem('stamplab_tour_done', '1');
+        } },
+    ],
+  });
+}
+$('helpBtn').onclick = () => showTour(false);
+if (!localStorage.getItem('stamplab_tour_done')) {
+  setTimeout(() => showTour(true), 350);
+}
+
+/* ================= 初始化 ================= */
+fetch('/printer').then(r => r.json()).then(d => {
+  $('printerName').textContent = d.ok ? d.printer : '未检测到打印机';
+}).catch(() => { $('printerName').textContent = '打印机状态未知'; });
+
+fetch('/files').then(r => r.json()).then(d => {
+  if (!d.ok) return;
+  if (d.output.length) {
+    state.converted = d.output.map(n => ({ name: n.replace(/\.pdf$/, ''), title: n }));
+    state.renderedNames = new Set(state.converted.map(r => r.name));
+    renderConverted();
+    setStep(1, true);
+  }
+  if (d.signed.length) {
+    state.signed = d.signed;
+    renderSigned();
+  }
+  if (d.signature) {
+    state.sigReady = true;
+    $('sigDrop').style.display = 'none';
+    $('sigBox').style.display = 'flex';
+    $('sigImg').src = '/signature/current';
+    const probe = new Image();
+    probe.onload = () => { state.sigAspect = probe.naturalHeight / probe.naturalWidth; };
+    probe.src = '/signature/current';
+    $('sigCtrl').hidden = false;
+    setStep(2, true);
+    syncSelection();
+  }
+  updatePosChip();
+  if (state.converted.length && state.sigReady) selectPdf(state.converted[0].name + '.pdf');
+}).catch(() => {});
+setStep(1, false);
+gotoStage(1);   // 默认落在工序 1（若已有签名图，files 恢复后仍从 1 开始，可点 tab 跳转）
+</script>
+</body>
+</html>

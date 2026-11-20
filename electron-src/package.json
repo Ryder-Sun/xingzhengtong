@@ -1,0 +1,68 @@
+{
+  "name": "baoxiaotong",
+  "productName": "报销通",
+  "version": "1.0.0",
+  "description": "报销材料一站搞定 — 自动转 PDF、电子签名、批量盖章打印",
+  "main": "main.js",
+  "author": "Ryder Sun",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --mac dmg"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.rydersun.baoxiaotong",
+    "productName": "报销通",
+    "directories": {
+      "output": "../dist-electron",
+      "buildResources": "."
+    },
+    "files": [
+      "main.js",
+      "preload.js"
+    ],
+    "extraResources": [
+      {
+        "from": "../dist/SEALDESK-backend",
+        "to": "backend/SEALDESK-backend"
+      }
+    ],
+    "mac": {
+      "icon": "../assets/baoxiao.icns",
+      "category": "public.app-category.productivity",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "darkModeSupport": false
+    },
+    "dmg": {
+      "title": "安装 报销通",
+      "background": "../assets/dmg_background.png",
+      "window": {
+        "width": 660,
+        "height": 400
+      },
+      "contents": [
+        {
+          "x": 180,
+          "y": 216
+        },
+        {
+          "x": 480,
+          "y": 216,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    }
+  }
+}
