@@ -1,4 +1,4 @@
-// 报销通 — Electron 主进程
+// 行政通 — Electron 主进程
 // 职责：拉起 PyInstaller 后端二进制 -> 探测端口 -> 创建窗口 -> 退出时清理后端
 const { app, BrowserWindow, shell } = require('electron');
 const { spawn, execFile } = require('child_process');
@@ -17,13 +17,13 @@ function ensurePrintClient() {
   const check = `tell application "System Events" to (count of (processes whose bundle identifier is "${PRINT_CLIENT_BUNDLE_ID}")) > 0`;
   execFile('osascript', ['-e', check], (err, out) => {
     if (err || String(out).trim() !== 'true') {
-      console.log('[报销通] Print Client 未运行，自动拉起');
+      console.log('[行政通] Print Client 未运行，自动拉起');
       // open -g 后台启动，不打扰用户当前焦点
       execFile('open', ['-g', '-b', PRINT_CLIENT_BUNDLE_ID], err2 => {
         if (err2) console.error('拉起 Print Client 失败:', err2.message);
       });
     } else {
-      console.log('[报销通] Print Client 已在运行');
+      console.log('[行政通] Print Client 已在运行');
     }
   });
 }
@@ -97,7 +97,7 @@ function createWindow() {
     height: 900,
     minWidth: 1024,
     minHeight: 700,
-    title: '报销通',
+    title: '行政通',
     backgroundColor: '#F6F4EF',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

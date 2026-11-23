@@ -123,28 +123,83 @@ def current_signature():
     return send_from_directory(BASE, "signature_current.png", mimetype="image/png")
 
 
+@app.route("/seal", methods=["POST"])
+def upload_seal():
+    """上传电子章图片 → 自动抠除背景"""
+    f = request.files.get("file")
+    if not f:
+        return jsonify({"ok": False, "error": "no file"}), 400
+    tol = int(request.form.get("tol", 30))
+    try:
+        processed = signature.remove_background(f.read(), tol=tol)
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+    seal_path = BASE / "seal_current.png"
+    seal_path.write_bytes(processed)
+    return jsonify({"ok": True, "size": len(processed)})
+
+
+@app.route("/seal/current")
+def current_seal():
+    """返回抠图后的电子章 PNG"""
+    seal_path = BASE / "seal_current.png"
+    if not seal_path.exists():
+        return jsonify({"ok": False}), 404
+    return send_from_directory(BASE, "seal_current.png", mimetype="image/png")
+
+
+@app.route("/seal/remove", methods=["POST"])
+def remove_seal():
+    """移除当前电子章（不影响签名）"""
+    seal_path = BASE / "seal_current.png"
+    if seal_path.exists():
+        seal_path.unlink()
+    return jsonify({"ok": True})
+
+
+def _collect_marks(data: dict) -> list[dict]:
+    """从请求体组装印记列表：签名 + 可选电子章。"""
+    marks: list[dict] = []
+    prefer = data.get("prefer", "bottom_right")
+    pos = data.get("pos")
+    sig_path = BASE / "signature_current.png"
+    if sig_path.exists():
+        marks.append({"png": sig_path.read_bytes(),
+                      "width": float(data.get("sig_width", 0.24)),
+                      "prefer": prefer,
+                      "pos": (tuple(pos[:2]) if pos and len(pos) >= 2 else None)})
+    seal_path = BASE / "seal_current.png"
+    use_seal = bool(data.get("use_seal", seal_path.exists()))
+    if use_seal and seal_path.exists():
+        seal_pos = data.get("seal_pos")
+        marks.append({"png": seal_path.read_bytes(),
+                      "width": float(data.get("seal_width", 0.18)),
+                      "prefer": data.get("seal_prefer", prefer),
+                      "pos": (tuple(seal_pos[:2]) if seal_pos and len(seal_pos) >= 2 else None)})
+    return marks
+
+
 @app.route("/preview", methods=["POST"])
 def preview():
-    """试穿预览：内存中盖章（不落盘），渲染目标页为 PNG 返回。
-    返回 JSON：{ok, img(base64), pos:[x,y,w,h]比例或null, manual:bool}"""
+    """试穿预览：内存中盖印记（不落盘），渲染目标页为 PNG 返回。
+    返回 JSON：{ok, img(base64), pos, seal_pos, manual:bool}"""
     data = request.get_json(force=True)
     pdf = data.get("pdf", "")
     pages = data.get("pages", "last")
-    prefer = data.get("prefer", "bottom_right")
-    sig_width = float(data.get("sig_width", 0.24))
-    pos = data.get("pos")   # [x_ratio, y_ratio] 手动位置（比例）
-    sig_path = BASE / "signature_current.png"
     src = resolve_file(pdf, dirs=(OUTPUT_DIR, SIGNED_DIR))
-    if not src or not sig_path.exists():
-        return jsonify({"ok": False, "error": "pdf or signature not found"}), 404
+    if not src:
+        return jsonify({"ok": False, "error": "pdf not found"}), 404
+    marks = _collect_marks(data)
+    if not marks:
+        return jsonify({"ok": False, "error": "signature or seal not found"}), 404
     try:
-        png, sig_pos = signature.preview_page(
-            src, sig_path.read_bytes(), pages=pages, prefer=prefer,
-            sig_width=sig_width,
-            pos=(tuple(pos[:2]) if pos and len(pos) >= 2 else None))
+        png, rects = signature.preview_page_multi(src, marks, pages=pages)
         import base64
+        sig_pos = rects[0] if rects else None
+        seal_pos = rects[1] if len(rects) > 1 else None
         return jsonify({"ok": True, "img": base64.b64encode(png).decode(),
-                        "pos": sig_pos, "manual": bool(pos)})
+                        "pos": sig_pos, "seal_pos": seal_pos,
+                        "manual": bool(data.get("pos"))})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
 
@@ -173,10 +228,11 @@ def clear_all():
             if f.is_file():
                 f.unlink()
                 removed += 1
-    sig = BASE / "signature_current.png"
-    if sig.exists():
-        sig.unlink()
-        removed += 1
+    for name in ("signature_current.png", "seal_current.png"):
+        p = BASE / name
+        if p.exists():
+            p.unlink()
+            removed += 1
     return jsonify({"ok": True, "removed": removed})
 
 
@@ -186,7 +242,8 @@ def list_files():
     def ls(d: Path):
         return sorted(f.name for f in d.iterdir() if f.is_file())
     return jsonify({"ok": True, "output": ls(OUTPUT_DIR), "signed": ls(SIGNED_DIR),
-                    "signature": (BASE / "signature_current.png").exists()})
+                    "signature": (BASE / "signature_current.png").exists(),
+                    "seal": (BASE / "seal_current.png").exists()})
 
 
 @app.route("/merged/<path:name>")
@@ -203,7 +260,10 @@ def admin_process():
     side_seal = bool(data.get("side_seal", False))
     if not files or not (footer or side_seal):
         return jsonify({"ok": False, "error": "no files or no processing selected"}), 400
+    # 骑缝章优先用电子章，没上传章则回退到签名
+    seal_path = BASE / "seal_current.png"
     sig_path = BASE / "signature_current.png"
+    side_image = seal_path if seal_path.exists() else sig_path
     results = []
     for f in files:
         src = resolve_file(f)
@@ -218,10 +278,10 @@ def admin_process():
                 proc.add_page_footers(cur, tmp_out)
                 cur = tmp_out
             if side_seal:
-                if not sig_path.exists():
-                    results.append({"pdf": f, "ok": False, "msg": "no signature uploaded"}); continue
+                if not side_image.exists():
+                    results.append({"pdf": f, "ok": False, "msg": "请先上传签名或电子章"}); continue
                 nxt = tmp_in if cur is tmp_out else tmp_out
-                proc.add_side_seal(cur, nxt, sig_path.read_bytes())
+                proc.add_side_seal(cur, nxt, side_image.read_bytes())
                 cur = nxt
             target = OUTPUT_DIR / f"{src.stem}_processed.pdf"
             n = 2
@@ -264,17 +324,13 @@ def merge_pack():
 
 @app.route("/stamp", methods=["POST"])
 def stamp():
-    """对指定 PDF 盖签名 → 生成新 PDF 到 signed/ 目录"""
+    """对指定 PDF 盖签名 / 电子章 → 生成新 PDF 到 signed/ 目录"""
     data = request.get_json(force=True)
     pdfs = data.get("pdfs", [])
     pages = data.get("pages", "last")
-    prefer = data.get("prefer", "bottom_right")
-    sig_width = float(data.get("sig_width", 0.24))
-    pos = data.get("pos")   # 手动位置（比例），复用到所有文件
-    sig_path = BASE / "signature_current.png"
-    if not sig_path.exists():
-        return jsonify({"ok": False, "error": "no signature uploaded"}), 400
-    sig_png = sig_path.read_bytes()
+    marks = _collect_marks(data)
+    if not marks:
+        return jsonify({"ok": False, "error": "请先上传签名或电子章"}), 400
     results = []
     for p in pdfs:
         src = resolve_file(p, dirs=(OUTPUT_DIR, SIGNED_DIR))
@@ -283,10 +339,7 @@ def stamp():
             continue
         out_name = f"{src.stem}_signed.pdf"
         try:
-            out = signature.stamp_pdf(src, sig_png, Path(out_name),
-                                       pages=pages, prefer=prefer,
-                                       sig_width=sig_width,
-                                       pos=(tuple(pos[:2]) if pos and len(pos) >= 2 else None))
+            out = signature.stamp_pdf_multi(src, marks, Path(out_name), pages=pages)
             results.append({"pdf": str(out), "ok": True})
         except Exception as e:
             results.append({"pdf": p, "ok": False, "msg": str(e)})
@@ -316,5 +369,5 @@ def print_files():
 if __name__ == "__main__":
     import os
     port = int(os.environ.get("PORT", 8742))
-    print(f"报销通启动: http://0.0.0.0:{port}")
+    print(f"行政通启动: http://0.0.0.0:{port}")
     app.run(host="0.0.0.0", port=port, debug=False)

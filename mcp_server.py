@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""报销通 MCP Server — 零依赖 stdio 协议层（JSON-RPC 2.0）。
+"""行政通 MCP Server — 零依赖 stdio 协议层（JSON-RPC 2.0）。
 
 把 mcp_tools 里的能力暴露给任意 MCP 宿主（WorkBuddy / Claude Desktop / Cursor / …）。
 不依赖 mcp SDK：MCP 的 stdio 传输就是换行分隔的 JSON-RPC 2.0，标准库即可实现，
@@ -17,7 +17,7 @@ import sys
 import mcp_tools
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "报销通", "version": "1.0.0"}
+SERVER_INFO = {"name": "行政通", "version": "1.0.0"}
 
 
 def _reply(id_, result):

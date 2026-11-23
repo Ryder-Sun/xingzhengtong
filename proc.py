@@ -104,7 +104,7 @@ def merge_pack(pdfs: list[Path], out_path: Path, title: str = "") -> Path:
         entries.append((p.stem, start, merged.page_count))
         src.close()
     # 生成封面（A4）
-    title = title or f"报销/采购材料包 {datetime.now().strftime('%Y-%m-%d')}"
+    title = title or f"行政/采购材料包 {datetime.now().strftime('%Y-%m-%d')}"
     cover = pymupdf.open()
     page = cover.new_page(width=595, height=842)
 

@@ -52,7 +52,7 @@ def main():
     # Electron 内嵌时由壳负责打开窗口，不再唤起系统浏览器
     if not os.environ.get("NO_BROWSER"):
         open_browser_later(port)
-    print(f"报销通启动: http://127.0.0.1:{port}", flush=True)
+    print(f"行政通启动: http://127.0.0.1:{port}", flush=True)
     print(f"数据目录: {DATA_DIR}", flush=True)
     webapp.app.run(host="127.0.0.1", port=port, debug=False, use_reloader=False)
 

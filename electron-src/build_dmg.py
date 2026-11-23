@@ -10,11 +10,11 @@ from pathlib import Path
 import dmgbuild
 
 ROOT = Path(__file__).resolve().parent.parent
-APP = ROOT / 'dist-electron' / 'mac-arm64' / '报销通.app'
-OUT = ROOT / 'dist-electron' / '报销通-1.0.0-arm64.dmg'
+APP = ROOT / 'dist-electron' / 'mac-arm64' / '行政通.app'
+OUT = ROOT / 'dist-electron' / '行政通-1.0.0-arm64.dmg'
 BG = ROOT / 'assets' / 'dmg_background.png'
-SRC = Path('/tmp/baoxiaotong_src')
-TMP_OUT = ROOT / 'dist-electron' / '.报销通-building.dmg'
+SRC = Path('/tmp/xingzhengtong_src')
+TMP_OUT = ROOT / 'dist-electron' / '.行政通-building.dmg'
 
 
 def main() -> None:
@@ -24,14 +24,14 @@ def main() -> None:
     if SRC.exists():
         shutil.rmtree(SRC)
     SRC.mkdir()
-    shutil.copytree(APP, SRC / '报销通.app')
+    shutil.copytree(APP, SRC / '行政通.app')
     # 必须是直接指向 /Applications 的软链，不能在里面先 mkdir 再 ln -s
     (SRC / 'Applications').symlink_to('/Applications')
 
     settings = {
         'background': str(BG),
         'icon_locations': {
-            '报销通.app': (180, 216),
+            '行政通.app': (180, 216),
             'Applications': (480, 216),
         },
         'window_rect': ((200, 120), (660, 400)),
@@ -41,13 +41,13 @@ def main() -> None:
         'include_icon_view_settings': 'auto',
         'include_list_view_settings': 'auto',
         'format': 'ULFO',
-        'files': [str(SRC / '报销通.app')],
+        'files': [str(SRC / '行政通.app')],
         'symlinks': {'Applications': '/Applications'},
     }
 
     if TMP_OUT.exists():
         TMP_OUT.unlink()
-    dmgbuild.build_dmg(str(TMP_OUT), '报销通', settings=settings)
+    dmgbuild.build_dmg(str(TMP_OUT), '行政通', settings=settings)
     shutil.move(str(TMP_OUT), str(OUT))
     print(f'dmg: {OUT}')
     print(f'size: {OUT.stat().st_size / 1024 / 1024:.1f} MB')

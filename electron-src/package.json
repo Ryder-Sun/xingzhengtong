@@ -1,8 +1,8 @@
 {
-  "name": "baoxiaotong",
-  "productName": "报销通",
+  "name": "xingzhengtong",
+  "productName": "行政通",
   "version": "1.0.0",
-  "description": "报销材料一站搞定 — 自动转 PDF、电子签名、批量盖章打印",
+  "description": "行政材料一站搞定 — 自动转 PDF、电子签名、批量盖章打印",
   "main": "main.js",
   "author": "Ryder Sun",
   "license": "MIT",
@@ -15,8 +15,8 @@
     "electron-builder": "^25.1.8"
   },
   "build": {
-    "appId": "com.rydersun.baoxiaotong",
-    "productName": "报销通",
+    "appId": "com.rydersun.xingzhengtong",
+    "productName": "行政通",
     "directories": {
       "output": "../dist-electron",
       "buildResources": "."
@@ -45,7 +45,7 @@
       "darkModeSupport": false
     },
     "dmg": {
-      "title": "安装 报销通",
+      "title": "安装 行政通",
       "background": "../assets/dmg_background.png",
       "window": {
         "width": 660,
