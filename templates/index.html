@@ -692,6 +692,7 @@ async function doSig() {
     $('sigCtrl').hidden = false;
     setStep(2, true); gotoStage(3);   // 签名就绪，切到摆放工序
     syncSelection();
+    updatePosChip();
     refreshPreview();
     toast('✓ 签名出炉！想再加电子章可点工序2，或直接去拖动摆放');
   } else toast('抠图失败：' + d.error, true);
@@ -731,7 +732,7 @@ async function doSeal() {
     probe.src = $('sealImg').src;
     $('sealCtrl').hidden = false;
     $('sealOptChip').textContent = '✓ 已就绪';
-    setStep(2, true); syncSelection(); refreshPreview();
+    setStep(2, true); syncSelection(); updatePosChip(); refreshPreview();
     toast('✓ 电子章出炉！盖章时会与签名一起盖上');
   } else toast('抠图失败：' + d.error, true);
 }
@@ -827,6 +828,10 @@ function setPreviewImage(url) {
 /* 图层模式：页面渲染 + 可拖拽的签名/电子章双浮层 */
 function setPreviewLayers(pageDataUrl, rects, pdfName) {
   const seq = ++previewSeq;
+  // 浮层必须用带时间戳的地址：左侧签名框用了它，若浮层用裸地址，
+  // Electron/Chromium 可能命中上传前的旧响应（甚至 404），导致「传了签名但预览没显示」。
+  const sigSrc = '/signature/current?_=' + Date.now();
+  const sealSrc = '/seal/current?_=' + Date.now();
   const page = new Image();
   page.className = 'page';
   page.alt = '页面预览';
@@ -842,11 +847,11 @@ function setPreviewLayers(pageDataUrl, rects, pdfName) {
     // rects = [sigRect, sealRect]；只有勾选且就绪的印记才渲染浮层
     const layers = [
       { kind: 'sig', rect: rects[0], on: $('useSig').checked && state.sigReady,
-        src: '/signature/current', tip: '签名 · 拖我 🤏', aspect: state.sigAspect,
+        src: sigSrc, tip: '签名 · 拖我 🤏', aspect: state.sigAspect,
         getPos: () => filePos(pdfName).sig ?? null,
         setPos: p => { setFilePos(pdfName, 'sig', p); updatePosChip(); } },
       { kind: 'seal', rect: rects[1], on: $('useSeal').checked && state.sealReady,
-        src: '/seal/current', tip: '电子章 · 拖我 🤏', aspect: state.sealAspect,
+        src: sealSrc, tip: '电子章 · 拖我 🤏', aspect: state.sealAspect,
         getPos: () => filePos(pdfName).seal ?? null,
         setPos: p => { setFilePos(pdfName, 'seal', p); updatePosChip(); } },
     ];
@@ -856,6 +861,15 @@ function setPreviewLayers(pageDataUrl, rects, pdfName) {
       const ov = document.createElement('div');
       ov.className = 'sig-ov' + (L.kind === 'seal' ? ' seal-ov' : '');
       ov.innerHTML = `<span class="ov-tip">${L.tip}</span><img src="${L.src}" alt="${L.kind}">`;
+      const ovImg = ov.querySelector('img');
+      ovImg.addEventListener('error', () => {
+        if (!ovImg.dataset.retried) {
+          ovImg.dataset.retried = '1';
+          ovImg.src = L.src + (L.src.includes('?') ? '&' : '?') + 'retry=' + Date.now();
+        } else {
+          toast('签名图片加载失败，请到工序2重新上传', true);
+        }
+      });
       fit.appendChild(ov);
       created.push({ ov, L });
     });
@@ -982,7 +996,13 @@ document.addEventListener('keydown', e => {
 
 async function refreshPreview() {
   if (state.viewingSigned) { viewSigned(state.viewingSigned); return; }
-  if (!state.currentPdf) return;
+  // 上传签名时可能还没点过文件：自动选中第一份，否则预览胎死腹中
+  if (!state.currentPdf) {
+    const first = validConverted()[0];
+    if (!first) return;
+    state.currentPdf = first.name + '.pdf';
+    updatePosChip();
+  }
   const isRaw = state.previewMode === 'raw' || !anyMarkReady();
   if (isRaw) {
     $('docLabel').textContent = state.currentPdf;

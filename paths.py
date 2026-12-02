@@ -4,12 +4,18 @@
 打包后 __file__ 指向只读的 bundle 内部，所有可写数据（上传件/PDF/签名/输出）必须落到用户目录。
 模板等只读资源仍由 Flask 从 bundle 内的 templates/ 读取，不走这里。
 """
+import os
 import sys
 from pathlib import Path
 
 FROZEN = getattr(sys, "frozen", False)
 
-if FROZEN:
+# XZT_DATA_DIR 用于源码模式指向真实数据目录（例如客户端的数据目录），
+# 便于本地起服务时直接看到已上传的签名与已导入的材料。
+_env_dir = os.environ.get("XZT_DATA_DIR")
+if _env_dir:
+    DATA_DIR = Path(_env_dir).expanduser()
+elif FROZEN:
     DATA_DIR = Path.home() / "Library" / "Application Support" / "行政通"
 else:
     DATA_DIR = Path(__file__).parent

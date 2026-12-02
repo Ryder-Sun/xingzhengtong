@@ -155,7 +155,9 @@ def current_signature():
     sig_path = BASE / "signature_current.png"
     if not sig_path.exists():
         return jsonify({"ok": False}), 404
-    return send_from_directory(BASE, "signature_current.png", mimetype="image/png")
+    resp = send_from_directory(BASE, "signature_current.png", mimetype="image/png")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.route("/seal", methods=["POST"])
@@ -180,7 +182,9 @@ def current_seal():
     seal_path = BASE / "seal_current.png"
     if not seal_path.exists():
         return jsonify({"ok": False}), 404
-    return send_from_directory(BASE, "seal_current.png", mimetype="image/png")
+    resp = send_from_directory(BASE, "seal_current.png", mimetype="image/png")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.route("/seal/remove", methods=["POST"])
