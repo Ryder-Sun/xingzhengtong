@@ -113,12 +113,12 @@ def export_signed():
     seen: set[str] = set()
     if names:
         for name in names:
-            hit = resolve_file(name, dirs=(SIGNED_DIR,), prefer=SIGNED_DIR)
+            hit = resolve_file(name, dirs=(SIGNED_DIR, MERGED_DIR), prefer=SIGNED_DIR)
             if hit and hit.name not in seen:
                 seen.add(hit.name)
                 targets.append(hit)
     else:
-        targets = sorted(f for f in SIGNED_DIR.iterdir()
+        targets = sorted(f for d in (SIGNED_DIR, MERGED_DIR) for f in d.iterdir()
                          if f.is_file() and f.suffix.lower() == ".pdf")
     if not targets:
         return jsonify({"ok": False, "error": "没有可导出的签名版 PDF"}), 404
@@ -252,10 +252,11 @@ def preview():
 
 @app.route("/render/<area>/<path:name>")
 def render_page(area, name):
-    """渲染 PDF 指定页为 PNG（area: output/signed）"""
+    """渲染 PDF 指定页为 PNG（area: output/signed/merged）"""
     page_no = request.args.get("page", "last")
-    base = OUTPUT_DIR if area == "output" else SIGNED_DIR
-    src = resolve_file(name, dirs=(base,))
+    bases = {"output": (OUTPUT_DIR,), "signed": (SIGNED_DIR,), "merged": (MERGED_DIR,)}
+    dirs = bases.get(area, (OUTPUT_DIR, SIGNED_DIR, MERGED_DIR))
+    src = resolve_file(name, dirs=dirs)
     if not src:
         return jsonify({"ok": False, "error": "not found"}), 404
     try:
@@ -288,6 +289,7 @@ def list_files():
     def ls(d: Path):
         return sorted(f.name for f in d.iterdir() if f.is_file())
     return jsonify({"ok": True, "output": ls(OUTPUT_DIR), "signed": ls(SIGNED_DIR),
+                    "merged": ls(MERGED_DIR),
                     "signature": (BASE / "signature_current.png").exists(),
                     "seal": (BASE / "seal_current.png").exists()})
 
@@ -411,7 +413,19 @@ def print_files():
     pr = printer.default_printer()
     if not pr:
         return jsonify({"ok": False, "error": "no default printer found"}), 500
-    results = printer.print_pdfs(pdfs, pr, a4=True)
+    # 前端传的是 "signed/xxx.pdf" / "merged/xxx.pdf" / "output/xxx.pdf" 这类相对标识，
+    # 后端进程 cwd 不固定（客户端里尤其如此），先解析成绝对路径再交给 lp。
+    area_dirs = {"output": OUTPUT_DIR, "signed": SIGNED_DIR, "merged": MERGED_DIR}
+    resolved = []
+    for p in pdfs:
+        raw = unquote(str(p))
+        head = raw.split("/", 1)[0]
+        if head in area_dirs:
+            hit = resolve_file(raw, dirs=(area_dirs[head],), prefer=area_dirs[head])
+        else:
+            hit = resolve_file(raw)
+        resolved.append(str(hit) if hit else raw)
+    results = printer.print_pdfs(resolved, pr, a4=True)
     return jsonify({"ok": True, "printer": pr, "a4": True, "results": results})
 
 

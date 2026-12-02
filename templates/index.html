@@ -432,7 +432,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:22px; h
 
 <script>
 const $ = id => document.getElementById(id);
-const state = { converted: [], signed: [], selected: new Set(), sigReady: false, sigRaw: null,
+const state = { converted: [], signed: [], merged: [], selected: new Set(), sigReady: false, sigRaw: null,
                 sealReady: false, sealRaw: null, sealAspect: 1,   // 电子章
                 previewMode: 'preview', currentPdf: null, printed: new Set(),
                 stage: 1,
@@ -500,12 +500,28 @@ function debounce(fn, ms = 350) {
 
 /* ================= 步骤指示器 ================= */
 /* ================= 工序 Tab 切换（左侧功能块随之切换，页面不动） ================= */
+async function refreshSigned() {
+  // 以服务端 signed/ 与 merged/ 目录为准同步，避免前端 state 过期（盖章/合并在别处完成、页面未刷新）
+  try {
+    const d = await (await fetch('/files', { cache: 'no-store' })).json();
+    if (d.ok && d.signed) {
+      state.signed = d.signed;
+      state.merged = d.merged || [];
+      renderSigned();
+      setStep(4, (d.signed.length + state.merged.length) > 0);
+    }
+  } catch (_) {}
+}
+function outputList() { return [...state.signed, ...state.merged]; }
+function isMerged(name) { return state.merged.includes(name); }
+function fileArea(name) { return isMerged(name) ? 'merged' : 'signed'; }
 function gotoStage(n) {
   state.stage = n;
   document.querySelectorAll('.panel.stage').forEach(p => { p.hidden = p.dataset.step != n; });
   document.querySelectorAll('.step-tab').forEach(t => t.classList.remove('active'));
   const cur = document.querySelector(`.step-tab[data-step="${n}"]`);
   if (cur) cur.classList.add('active');
+  if (String(n) === '4') refreshSigned();
 }
 document.querySelectorAll('.step-tab').forEach(t => {
   t.addEventListener('click', () => gotoStage(t.dataset.step));
@@ -952,11 +968,12 @@ function selectPdf(pdf) {
   renderConverted();
   refreshPreview();
 }
-function viewSigned(name) {
-  state.viewingSigned = name; setPreviewMode('preview');
+function viewSigned(name, area) {
+  area = area || (isMerged(name) ? 'merged' : 'signed');
+  state.viewingSigned = name; state.viewingArea = area; setPreviewMode('preview');
   updatePosChip();
   $('docLabel').textContent = name;
-  setPreviewImage('/render/signed/' + encodeURIComponent(name));
+  setPreviewImage('/render/' + area + '/' + encodeURIComponent(name));
 }
 function setPreviewMode(m) {
   state.previewMode = m;
@@ -1113,18 +1130,21 @@ $('stampBtn').onclick = async () => {
 };
 function renderSigned() {
   const box = $('signedList');
-  if (!state.signed.length) {
+  const list = outputList();
+  if (!list.length) {
     box.innerHTML = '<div class="empty-tip">签名版工厂还没开工 — 盖个章先？</div>'; return;
   }
-  box.innerHTML = state.signed.map((p, i) => {
+  box.innerHTML = list.map((p, i) => {
     const printed = state.printed.has(p);
+    const area = fileArea(p);
+    const badge = area === 'merged' ? '<span class="sticker signed">材料包</span>' : '';
     return `<div class="file-item" data-sname="${encodeURIComponent(p)}" style="animation-delay:${Math.min(i * 40, 320)}ms">
       <span class="idx">${i + 1}</span>
-      <span class="name"><a href="/signed/${encodeURIComponent(p)}" download="${encodeURIComponent(p)}">${p}</a></span>
+      <span class="name"><a href="/${area}/${encodeURIComponent(p)}" download="${encodeURIComponent(p)}">${p}</a></span>
       <span class="fi-actions">
-        ${printed ? '<span class="sticker ok">已打印</span>' : '<span class="sticker info">待打印</span>'}
-        <button class="btn sm ghost preview-this" data-signed="${encodeURIComponent(p)}">👁</button>
-        <button class="btn sm r print-one" data-pdf="signed/${p}">🖨</button>
+        ${badge}${printed ? '<span class="sticker ok">已打印</span>' : '<span class="sticker info">待打印</span>'}
+        <button class="btn sm ghost preview-this" data-signed="${encodeURIComponent(p)}" data-area="${area}">👁</button>
+        <button class="btn sm r print-one" data-pdf="${area}/${encodeURIComponent(p)}">🖨</button>
       </span>
     </div>`;
   }).join('');
@@ -1132,20 +1152,22 @@ function renderSigned() {
 $('signedList').addEventListener('click', e => {
   const pv = e.target.closest('.preview-this');
   const po = e.target.closest('.print-one');
-  if (pv) viewSigned(decodeURIComponent(pv.dataset.signed));
-  if (po) doPrint([po.dataset.pdf]);
+  if (pv) viewSigned(decodeURIComponent(pv.dataset.signed), pv.dataset.area || 'signed');
+  if (po) doPrint([decodeURIComponent(po.dataset.pdf)]);
 });
 
 /* ================= 04 批量导出签名版（zip 下载） ================= */
 $('exportSignedBtn').onclick = async () => {
-  if (!state.signed.length) return toast('还没有签名版可以导出 🗂️', true);
+  // 先以服务端为准刷新，避免前端 state 过期导致误报「还没有签名版」
+  await refreshSigned();
+  if (!outputList().length) return toast('还没有签名版可以导出 🗂️', true);
   const btn = $('exportSignedBtn');
   const old = btn.textContent;
   btn.disabled = true; btn.textContent = '⏳ 打包中…';
   try {
     const r = await fetch('/export/signed', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ files: state.signed })
+      body: JSON.stringify({ files: outputList() })
     });
     if (!r.ok) {
       let msg = `HTTP ${r.status}`;
@@ -1161,7 +1183,7 @@ $('exportSignedBtn').onclick = async () => {
     a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    toast(`📦 已导出 ${state.signed.length} 份签名版（${(blob.size/1024/1024).toFixed(1)} MB）`);
+    toast(`📦 已导出 ${outputList().length} 份签名版（${(blob.size/1024/1024).toFixed(1)} MB）`);
   } catch (err) {
     toast('导出失败：' + err.message, true);
   } finally {
@@ -1170,11 +1192,11 @@ $('exportSignedBtn').onclick = async () => {
 };
 
 /* ================= 04 打印（模态确认 + 逐份动画） ================= */
-$('printSignedBtn').onclick = () => doPrint(state.signed.map(p => 'signed/' + p));
+$('printSignedBtn').onclick = () => doPrint(outputList().map(p => fileArea(p) + '/' + encodeURIComponent(p)));
 $('printSelBtn').onclick = () => {
   const list = [...state.selected].map(p => {
     const s = p.replace(/\.pdf$/, '_signed.pdf');
-    return state.signed.includes(s) ? 'signed/' + s : 'output/' + p;
+    return state.signed.includes(s) ? 'signed/' + encodeURIComponent(s) : 'output/' + p;
   });
   doPrint(list);
 };
@@ -1193,12 +1215,13 @@ async function runPrint(pdfs) {
   let okN = 0;
   for (let i = 0; i < pdfs.length; i++) {
     const p = pdfs[i];
-    const card = $('signedList').querySelector(`.file-item[data-sname="${encodeURIComponent(p.replace(/^signed\//, ''))}"]`);
+    const rawName = decodeURIComponent(p.split('/').slice(1).join('/'));
+    const card = $('signedList').querySelector(`.file-item[data-sname="${encodeURIComponent(rawName)}"]`);
     if (card) { card.classList.add('printing'); card.querySelector('.fi-actions').innerHTML = `<span class="sticker info">🖨 ${i + 1}/${pdfs.length} 发送中…</span>`; }
     try {
       const r = await fetch('/print', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pdfs: [p] }) });
       const d = await r.json();
-      if (d.ok && d.results[0]?.ok) { okN++; if (p.startsWith('signed/')) state.printed.add(p.slice(7)); }
+      if (d.ok && d.results[0]?.ok) { okN++; state.printed.add(rawName); }
     } catch (e) { /* 单份失败继续下一份 */ }
     if (card) card.classList.remove('printing');
     renderSigned();
@@ -1223,15 +1246,19 @@ $('mergeBtn').onclick = () => {
 async function doMerge(list, title) {
   const btn = $('mergeBtn');
   btn.disabled = true; btn.textContent = '⏳ 合并中…';
-  const ordered = validConverted().map(r => r.name + '.pdf').filter(p => list.includes(p));
+  // list 里是 encodeURIComponent 后的文件名（来自 data-pdf），先解码成真实文件名，
+  // 再按当前列表顺序排列；后端 resolve_file 会做 unquote，这里解码更稳妥。
+  const picked = new Set(list.map(p => decodeURIComponent(p)));
+  const ordered = validConverted().map(r => r.name + '.pdf').filter(p => picked.has(p));
+  const files = ordered.length ? ordered : [...picked];
   try {
     const r = await fetch('/merge', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ files: ordered, title })
+      body: JSON.stringify({ files, title })
     });
     const d = await r.json();
     if (d.ok) {
-      state.signed = [...new Set([...state.signed, d.name + '.pdf'])];
+      state.merged = [...new Set([...state.merged, d.name + '.pdf'])];
       renderSigned();
       toast(`📑 材料包缝合完成：${d.pages} 页（封面清单已附赠）`);
     } else toast('合并失败：' + d.error, true);
@@ -1241,7 +1268,7 @@ async function doMerge(list, title) {
 
 /* ================= 一键清空（模态确认） ================= */
 $('clearBtn').onclick = () => {
-  const n = state.converted.length + state.signed.length;
+  const n = state.converted.length + outputList().length;
   openModal({
     title: '🗑 大扫除时间',
     bodyHTML: `把工作台上的 <b>${n || '全部'} 个</b>PDF、签名版和当前签名图全部扫进碎纸机 🗑️ — <b>扫完就没了，捞不回来那种</b>。<br>放心：你硬盘里的原始文件一根毫毛都不动。`,
@@ -1255,7 +1282,7 @@ async function runClear() {
   const r = await fetch('/clear', { method: 'POST' });
   const d = await r.json();
   if (!d.ok) return toast('清空失败：' + d.error, true);
-  state.converted = []; state.signed = []; state.selected = new Set();
+  state.converted = []; state.signed = []; state.merged = []; state.selected = new Set();
   state.sigReady = false; state.sigRaw = null; state.viewingSigned = null;
   state.sealReady = false; state.sealRaw = null;
   state.posMap = {};
@@ -1315,9 +1342,11 @@ fetch('/files').then(r => r.json()).then(d => {
     renderConverted();
     setStep(1, true);
   }
-  if (d.signed.length) {
-    state.signed = d.signed;
+  if (d.signed.length || (d.merged || []).length) {
+    state.signed = d.signed || [];
+    state.merged = d.merged || [];
     renderSigned();
+    setStep(4, true);
   }
   if (d.signature) {
     state.sigReady = true;
