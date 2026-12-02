@@ -337,7 +337,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:22px; h
           </div>
         </div>
       </div>
-      <div style="font-size:11px;color:#666;margin-top:12px">💡 签名与电子章可只用其一，也可都盖；盖在一起时会自动错开位置。骑缝章优先使用电子章。</div>
+      <div style="font-size:11px;color:#666;margin-top:12px">💡 签名与电子章可只用其一，也可都盖；盖在一起时会自动错开位置，并且<b>每份文件会根据自身正文各自找空位</b>，不会所有文件盖在同一处。骑缝章优先使用电子章。</div>
     </div>
 
     <div class="panel stage" id="panel3" data-step="3" hidden>
@@ -354,7 +354,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:22px; h
         </div>
       </div>
       <div class="ctrl">
-        <label class="head">签名往哪儿放（自动找空地，默认蹲右下）</label>
+        <label class="head">签名落点（每份文件各自找空地，优先右下）</label>
         <div class="seg" id="preferSeg">
           <button data-v="bottom_right" class="on">右下</button>
           <button data-v="bottom_left">左下</button>
@@ -421,7 +421,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:22px; h
       <span class="nav-pos" id="navPos">– / –</span>
       <button class="btn ghost sm" id="nextPdfBtn" disabled>下一张 →</button>
     </div>
-    <div style="font-size:11px;color:#666;margin-top:8px">💡 预览里的签名能直接<b style="background:var(--yellow);border:1px solid var(--ink);padding:0 3px">拖着走</b> 🤏 — 拖到哪儿，所有文件就盖哪儿</div>
+    <div style="font-size:11px;color:#666;margin-top:8px">💡 预览里的签名/电子章能直接<b style="background:var(--yellow);border:1px solid var(--ink);padding:0 3px">拖着走</b> 🤏 — 只记住<b>当前这份文件</b>的位置；别的文件仍各自按正文自动避让</div>
   </div>
 </div>
 </div>
@@ -434,9 +434,21 @@ const state = { converted: [], signed: [], selected: new Set(), sigReady: false,
                 sealReady: false, sealRaw: null, sealAspect: 1,   // 电子章
                 previewMode: 'preview', currentPdf: null, printed: new Set(),
                 stage: 1,
-                pos: null,            // 签名手动位置 [xRatio, yRatio]（null=自动避让）
-                sealPos: null,        // 电子章手动位置
+                // 关键：位置按文件隔离。每份 PDF 默认各自按内容自动避让；
+                // 只在用户拖过某个文件时才存下该文件的微调值。
+                posMap: {},           // { "文件名.pdf": { sig:[x,y]|null, seal:[x,y]|null } }
                 sigAspect: 1, renderedNames: new Set() };
+
+/* 逐文件位置读写助手 */
+function filePos(pdf) { return state.posMap[pdf] || {}; }
+function curPos() { return filePos(state.currentPdf).sig ?? null; }
+function curSealPos() { return filePos(state.currentPdf).seal ?? null; }
+function setFilePos(pdf, kind, p) {
+  if (!pdf) return;
+  const e = state.posMap[pdf] || (state.posMap[pdf] = {});
+  e[kind] = p;
+}
+function curManual() { const e = filePos(state.currentPdf); return !!(e.sig || e.seal); }
 
 /* ================= Toast ================= */
 function toast(msg, err = false, ms = 2800) {
@@ -691,10 +703,11 @@ $('reSealUp').onclick = () => { $('sealDrop').style.display = ''; $('sealPicker'
 $('removeSealBtn').onclick = () => {
   fetch('/seal/remove', { method: 'POST' }).then(r => r.json()).then(d => {
     if (!d.ok) return toast('移除失败', true);
-    state.sealReady = false; state.sealRaw = null; state.sealPos = null;
-    $('sealDrop').style.display = ''; $('sealBox').style.display = 'none';
-    $('sealCtrl').hidden = true;
-    syncSelection(); refreshPreview();
+  state.sealReady = false; state.sealRaw = null;
+  Object.values(state.posMap).forEach(e => { e.seal = null; });
+  $('sealDrop').style.display = ''; $('sealBox').style.display = 'none';
+  $('sealCtrl').hidden = true;
+  syncSelection(); refreshPreview();
     toast('已移除电子章');
   });
 };
@@ -739,24 +752,25 @@ function bindSeg(segId, cb) {
   });
 }
 bindSeg('preferSeg', v => {
-  if (state.pos) { toast('当前为手动定位模式 — 点「重置为自动」恢复自动避让', false, 2400); return; }
+  if (curManual()) toast('当前文件已手动微调 — 改偏好只影响其他自动避让的文件', false, 2600);
   if (!anyMarkReady()) { toast('提示：先在工序2传一张签名或电子章 📸', false, 1800); }
   debouncedPreview();
 });
 $('resetPosBtn').onclick = () => {
-  state.pos = null;
+  if (!state.currentPdf) return;
+  state.posMap[state.currentPdf] = { sig: null, seal: null };
   updatePosChip();
   debouncedPreview.cancel();
   refreshPreview();
-  toast('↺ 撒手不管了 — 签名自己会找空地蹲下（默认右下）');
+  toast('↺ 本文件恢复自动避让 — 其他文件不受影响');
 };
 function updatePosChip() {
   const chip = $('posChip'), reset = $('resetPosBtn');
-  if (state.sigReady) {
-    chip.hidden = false; reset.hidden = !state.pos;
-    chip.className = 'pos-chip' + (state.pos ? ' manual' : '');
-    chip.textContent = state.pos ? '✋ 你说了算 · 全文件跟队' : '🤖 自动找空地蹲';
-  } else { chip.hidden = true; reset.hidden = true; }
+  if (!anyMarkReady() || !state.currentPdf) { chip.hidden = true; reset.hidden = true; return; }
+  const manual = curManual();
+  chip.hidden = false; reset.hidden = !manual;
+  chip.className = 'pos-chip' + (manual ? ' manual' : '');
+  chip.textContent = manual ? '✋ 本文件已微调' : '🤖 本文件自动避让';
 }
 $('sigWidth').oninput = () => {
   $('swVal').textContent = $('sigWidth').value + '%';
@@ -775,8 +789,8 @@ function resizeOverlays() {
   const page = $('previewCanvas').querySelector('img.page');
   if (!page || !page.offsetWidth) return;
   const specs = [
-    { kind: 'sig', w: $('sigWidth').value / 100, aspect: state.sigAspect, pos: state.pos, on: $('useSig').checked },
-    { kind: 'seal', w: $('sealWidth').value / 100, aspect: state.sealAspect, pos: state.sealPos, on: $('useSeal').checked },
+    { kind: 'sig', w: $('sigWidth').value / 100, aspect: state.sigAspect, pos: curPos(), on: $('useSig').checked },
+    { kind: 'seal', w: $('sealWidth').value / 100, aspect: state.sealAspect, pos: curSealPos(), on: $('useSeal').checked },
   ];
   specs.forEach(sp => {
     const ov = currentOverlay(sp.kind);
@@ -809,7 +823,7 @@ function setPreviewImage(url) {
 }
 
 /* 图层模式：页面渲染 + 可拖拽的签名/电子章双浮层 */
-function setPreviewLayers(pageDataUrl, rects) {
+function setPreviewLayers(pageDataUrl, rects, pdfName) {
   const seq = ++previewSeq;
   const page = new Image();
   page.className = 'page';
@@ -827,10 +841,12 @@ function setPreviewLayers(pageDataUrl, rects) {
     const layers = [
       { kind: 'sig', rect: rects[0], on: $('useSig').checked && state.sigReady,
         src: '/signature/current', tip: '签名 · 拖我 🤏', aspect: state.sigAspect,
-        getPos: () => state.pos, setPos: p => { state.pos = p; } },
+        getPos: () => filePos(pdfName).sig ?? null,
+        setPos: p => { setFilePos(pdfName, 'sig', p); updatePosChip(); } },
       { kind: 'seal', rect: rects[1], on: $('useSeal').checked && state.sealReady,
         src: '/seal/current', tip: '电子章 · 拖我 🤏', aspect: state.sealAspect,
-        getPos: () => state.sealPos, setPos: p => { state.sealPos = p; } },
+        getPos: () => filePos(pdfName).seal ?? null,
+        setPos: p => { setFilePos(pdfName, 'seal', p); updatePosChip(); } },
     ];
     const created = [];
     layers.forEach(L => {
@@ -861,7 +877,7 @@ function setPreviewLayers(pageDataUrl, rects) {
 /* 浮层拖拽：document 级监听（不依赖 setPointerCapture，兼容 Safari/WebKit），
    mouse+pointer 双轨兜底，热区扩到 min 60x44px */
 function bindOverlayDrag(ov, page, setPos) {
-  const storePos = setPos || (p => { state.pos = p; });
+  const storePos = setPos || (p => setFilePos(state.currentPdf, 'sig', p));
   const stopNative = e => e.preventDefault();   // 拦截原生图片拖放
   ov.addEventListener('dragstart', stopNative);
   ov.querySelectorAll('img').forEach(m => { m.draggable = false; m.addEventListener('dragstart', stopNative); });
@@ -889,9 +905,8 @@ function bindOverlayDrag(ov, page, setPos) {
       Math.max(0, Math.min((pr.left - pager.left) / pager.width, 1)),
       Math.max(0, Math.min((pr.top - pager.top) / pager.height, 1)),
     ]);
-    updatePosChip();
     setStep(3, true);
-    toast('✋ 就盖这儿了！所有文件都听这个位置的', false, 2200);
+    toast('✋ 就盖这儿了 — 只记住这一份文件的位置', false, 2200);
   };
 
   // pointer 双轨（pointer 优先）+ document 级 move/up：Safari 下 capture 不可靠，改全局监听
@@ -917,11 +932,13 @@ function currentSeg(segId) { return $(segId).querySelector('button.on').dataset.
 function selectPdf(pdf) {
   state.currentPdf = pdf; state.viewingSigned = null;
   setPreviewMode('preview');
+  updatePosChip();
   renderConverted();
   refreshPreview();
 }
 function viewSigned(name) {
   state.viewingSigned = name; setPreviewMode('preview');
+  updatePosChip();
   $('docLabel').textContent = name;
   setPreviewImage('/render/signed/' + encodeURIComponent(name));
 }
@@ -971,20 +988,22 @@ async function refreshPreview() {
     setPreviewImage('/render/output/' + encodeURIComponent(state.currentPdf));
     return;
   }
-  const signedUrl = state.currentPdf.replace(/\.pdf$/, '_signed.pdf');
+  const pdfName = state.currentPdf;
+  const signedUrl = pdfName.replace(/\.pdf$/, '_signed.pdf');
   const isSigned = state.signed.some(s => s.endsWith(signedUrl));
-  $('docLabel').textContent = state.currentPdf + (isSigned ? '（已有签名版，以下为试穿）' : '');
+  $('docLabel').textContent = pdfName + (isSigned ? '（已有签名版，以下为试穿）' : '');
   $('previewLoading').classList.add('on');
+  const entry = filePos(pdfName);
   const body = JSON.stringify({
-    pdf: state.currentPdf,
+    pdf: pdfName,
     pages: 'last',
     prefer: currentSeg('preferSeg'),
     sig_width: $('sigWidth').value / 100,
-    pos: state.pos,
+    pos: entry.sig ?? null,
     use_signature: $('useSig').checked,
     use_seal: $('useSeal').checked,
     seal_width: $('sealWidth').value / 100,
-    seal_pos: state.sealPos,
+    seal_pos: entry.seal ?? null,
   });
   const seq = ++previewSeq;
   try {
@@ -992,7 +1011,7 @@ async function refreshPreview() {
     const d = await r.json();
     if (!r.ok || !d.ok) { if (seq === previewSeq) toast('预览失败 — 检查文件与印记', true); return; }
     // 过期响应丢弃：seq 已被 setPreviewLayers 递增时放弃本帧
-    setPreviewLayers('data:image/png;base64,' + d.img, [d.pos, d.seal_pos]);
+    setPreviewLayers('data:image/png;base64,' + d.img, [d.pos, d.seal_pos], pdfName);
     setStep(3, true); setStep(4, false);
   } catch (e) {
     if (seq === previewSeq) toast('预览失败：' + e.message, true);
@@ -1008,7 +1027,7 @@ $('stampBtn').onclick = async () => {
   if (!anyMarkReady()) return toast('巧妇难为无米之炊 — 先上传签名或电子章 ✍️', true);
   const btn = $('stampBtn'), fill = $('stampFill'), label = $('stampLabel');
   const params = { pages: 'last', prefer: currentSeg('preferSeg'),
-                   sig_width: $('sigWidth').value / 100, pos: state.pos,
+                   sig_width: $('sigWidth').value / 100,
                    use_signature: $('useSig').checked, use_seal: $('useSeal').checked,
                    seal_width: $('sealWidth').value / 100 };
   btn.classList.add('stamping'); btn.disabled = true;
@@ -1025,7 +1044,9 @@ $('stampBtn').onclick = async () => {
     try {
       const r = await fetch('/stamp', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pdfs: [pdfs[i]], ...params })
+        body: JSON.stringify({ pdfs: [pdfs[i]], ...params,
+                             pos: filePos(pdfs[i]).sig ?? null,
+                             seal_pos: filePos(pdfs[i]).seal ?? null })
       });
       const d = await parseJSON(r);
       let ok = (d.results || []).filter(x => x.ok);
@@ -1106,7 +1127,7 @@ async function doPrint(pdfs) {
   if (!pdfs || !pdfs.length) return toast('打印机在待命，但你没给它派活 🖨️', true);
   openModal({
     title: `🖨 确认打印 ${pdfs.length} 份`,
-    bodyHTML: `打印机已就位 🖨️ — 准备吃下 <b>${pdfs.length} 份 PDF</b>，带着签名直接吐到纸面上。<br>先让它们排队，一份一份来。`,
+    bodyHTML: `打印机已就位 🖨️ — 准备吃下 <b>${pdfs.length} 份 PDF</b>，带着签名直接吐到纸面上。<br>不管原文件是什么尺寸，打印时都会<b>统一等比适配成 A4</b>。<br>先让它们排队，一份一份来。`,
     actions: [
       { label: '取消', cls: 'ghost' },
       { label: `🖨 喂给打印机`, cls: 'r', onClick: () => runPrint(pdfs) },
@@ -1181,8 +1202,9 @@ async function runClear() {
   if (!d.ok) return toast('清空失败：' + d.error, true);
   state.converted = []; state.signed = []; state.selected = new Set();
   state.sigReady = false; state.sigRaw = null; state.viewingSigned = null;
-  state.sealReady = false; state.sealRaw = null; state.sealPos = null;
-  state.currentPdf = null; state.printed = new Set(); state.pos = null;
+  state.sealReady = false; state.sealRaw = null;
+  state.posMap = {};
+  state.currentPdf = null; state.printed = new Set();
   state.renderedNames = new Set();
   $('convertedList').innerHTML = '<div class="empty-tip">空气中还没有文件 — 砸一个进来？</div>';
   $('signedList').innerHTML = '<div class="empty-tip">盖章版工厂还没开工 — 盖个章先？</div>';
@@ -1208,7 +1230,7 @@ function showTour(first) {
     <div class="tour-grid">
       <div class="tour-item"><div class="t-head"><span class="t-num">1</span>砸文件进来</div><div class="t-desc">PDF / Word / PPT / Excel / 图片 / ZIP / 整个文件夹，拖进来就行 — ZIP 自动拆包、文件夹连子目录一起收、名字也会自动整理得明明白白</div></div>
       <div class="tour-item"><div class="t-head"><span class="t-num">2</span>签名 + 电子章</div><div class="t-desc">手写签名拍照、电子章图片分别丢进工坊，背景自动消失。<b>两者可只用其一，也能一起盖</b>，自动错开不打架</div></div>
-      <div class="tour-item"><div class="t-head"><span class="t-num">3</span>试穿看效果</div><div class="t-desc">右边就是试衣镜：签名和电子章默认蹲不同位置，<b>都能直接拖着走 🤏</b>，拖到哪儿所有文件跟到哪儿</div></div>
+      <div class="tour-item"><div class="t-head"><span class="t-num">3</span>试穿看效果</div><div class="t-desc">右边就是试衣镜：签名和电子章<b>每份文件各自按正文找空位</b>，也能直接拖着微调 🤏 — 拖动只改当前文件，别的文件不受影响</div></div>
       <div class="tour-item"><div class="t-head"><span class="t-num">4</span>盖章开打</div><div class="t-desc">批量盖章一键出盖章版，顺手还能加「附件 第X页」页脚、骑缝章（优先用电子章），多份材料拼成带封面清单的材料包，然后喂给打印机</div></div>
     </div>
     <div style="font-size:11px;color:#666;margin-top:12px">💡 彩蛋：顶部 1-2-3-4 是工序 Tab，点谁左侧就换谁的内容；预览支持 ←/→ 键翻页；一切都在你电脑上跑，文件不出门</div>`,

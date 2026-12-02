@@ -55,47 +55,75 @@ def mark_aspect(png: bytes) -> float:
 def find_blank_spot(page: pymupdf.Page, mark_w: float, mark_h: float,
                     prefer: str = "bottom_right",
                     occupied: list[pymupdf.Rect] | None = None) -> tuple[float, float] | None:
-    """在页面上找可容纳印记的空白区域，返回坐标。
-    occupied 为已放置的其他印记矩形，避免多个印记叠在一起。"""
+    """按当前页真实内容找最合适的空白落点（每份文件各算各的）。
+
+    策略：先把文字块 / 图片块 / 已放印记当成障碍（外扩 4pt 留呼吸空间），
+    再在整页网格上逐一算「与内容的重叠面积」；优先选零重叠的点，
+    零重叠里选离偏好角最近的；实在没有零重叠就选重叠最少的。
+    这样同样 24% 宽度的签名，在右下角空的文件上蹲右下，
+    在右下角写满字的文件上会自动挪到左下 / 右上等真正空的地方。
+    """
     pw, ph = page.rect.width, page.rect.height
-    margin = 28
-    blocks = [pymupdf.Rect(b[:4]) for b in page.get_text("blocks")]
-    blocks += [pymupdf.Rect(i["bbox"]) for i in page.get_image_info()]
+    margin = 24
+    mark_w = max(8.0, min(mark_w, pw - 2 * margin))
+    mark_h = max(8.0, min(mark_h, ph - 2 * margin))
+    limit_x = max(margin, pw - margin - mark_w)
+    limit_y = max(margin, ph - margin - mark_h)
+
+    obstacles: list[pymupdf.Rect] = []
+    for b in page.get_text("blocks"):
+        r = pymupdf.Rect(b[:4])
+        if r.is_valid and not r.is_empty:
+            obstacles.append(r)
+    for i in page.get_image_info():
+        r = pymupdf.Rect(i["bbox"])
+        if r.is_valid and not r.is_empty:
+            obstacles.append(r)
     if occupied:
-        blocks += list(occupied)
+        obstacles += [r for r in occupied if r and r.is_valid]
+    # 外扩一点，避免印记边缘贴着正文看起来像盖住字
+    obstacles = [pymupdf.Rect(r.x0 - 4, r.y0 - 4, r.x1 + 4, r.y1 + 4)
+                 for r in obstacles if r.x1 > r.x0 and r.y1 > r.y0]
 
-    def is_free(rect: pymupdf.Rect) -> bool:
-        for br in blocks:
-            if rect.intersects(br):
-                inter = rect & br
-                if inter.is_valid and inter.get_area() > rect.get_area() * 0.15:
-                    return False
-        return True
+    def overlap(rect: pymupdf.Rect) -> float:
+        area = rect.get_area()
+        if area <= 0:
+            return 1.0
+        total = 0.0
+        for ob in obstacles:
+            if rect.intersects(ob):
+                inter = rect & ob
+                if inter.is_valid:
+                    total += inter.get_area()
+        return min(1.0, total / area)
 
-    y_br = ph - margin - mark_h
-    y_bl = y_br
-    candidates = {
-        "bottom_right": [(pw - margin - mark_w, y_br)],
-        "bottom_left": [(margin, y_bl)],
-        "top_right": [(pw - margin - mark_w, margin)],
-        "top_left": [(margin, margin)],
+    anchors = {
+        "bottom_right": (limit_x, limit_y),
+        "bottom_left": (margin, limit_y),
+        "top_right": (limit_x, margin),
+        "top_left": (margin, margin),
     }
-    # 偏好位被占时，按签名旁侧顺序继续找（右下→左下→右上→左上）
-    order = [prefer] + [k for k in ("bottom_right", "bottom_left", "top_right", "top_left") if k != prefer]
-    for key in order:
-        for (x, y) in candidates[key]:
-            rect = pymupdf.Rect(x, y, x + mark_w, y + mark_h)
-            if rect.y0 >= 0 and rect.y1 <= ph and is_free(rect):
-                return (x, y)
-    # 全部被占：在偏好位基础上做阶梯偏移，强制错开至少一小段
-    base_x, base_y = candidates[prefer][0]
-    step = len(occupied or []) * (mark_w + 12)
-    if prefer.endswith("right"):
-        base_x -= step
-    else:
-        base_x += step
-    return (max(margin, min(base_x, pw - margin - mark_w)),
-            max(margin, min(base_y, ph - margin - mark_h)))
+    ax, ay = anchors.get(prefer, anchors["bottom_right"])
+
+    # 网格密度约为印记尺寸的一半，兼顾精度与速度
+    nx = max(4, int((limit_x - margin) / max(10.0, mark_w / 2)))
+    ny = max(4, int((limit_y - margin) / max(10.0, mark_h / 2)))
+    xs = [margin + (limit_x - margin) * i / nx for i in range(nx + 1)]
+    ys = [margin + (limit_y - margin) * j / ny for j in range(ny + 1)]
+    # 四个角必须在候选里（网格末点已是 limit 值，此处兜底）
+    candidates = list(dict.fromkeys(list(anchors.values()) + [(x, y) for y in ys for x in xs]))
+
+    def score(cand: tuple[float, float]) -> tuple[float, float]:
+        x, y = cand
+        rect = pymupdf.Rect(x, y, x + mark_w, y + mark_h)
+        ov = overlap(rect)
+        # 归一化距离做次级排序：越靠近偏好角越自然
+        dist = ((x - ax) / pw) ** 2 + ((y - ay) / ph) ** 2
+        # 重叠量按百倍放大，确保「不压字」绝对优先于「靠角」
+        return (round(ov, 4), dist)
+
+    best = min(candidates, key=score)
+    return (best[0], best[1])
 
 
 def resolve_target_idx(pages: str, n: int) -> list[int]:

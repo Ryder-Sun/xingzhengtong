@@ -157,11 +157,16 @@ def remove_seal():
     return jsonify({"ok": True})
 
 
-def _collect_marks(data: dict) -> list[dict]:
-    """从请求体组装印记列表：签名 + 可选电子章。"""
+def _collect_marks(data: dict, override: dict | None = None) -> list[dict]:
+    """从请求体组装印记列表：签名 + 可选电子章。
+
+    override 用于逐文件位置：前端可以为每个 PDF 单独微调，未微调则
+    传 None，由 signature.find_blank_spot 按该文件内容自动避让。
+    """
     marks: list[dict] = []
+    override = override or {}
     prefer = data.get("prefer", "bottom_right")
-    pos = data.get("pos")
+    pos = override.get("pos", data.get("pos"))
     sig_path = BASE / "signature_current.png"
     if sig_path.exists():
         marks.append({"png": sig_path.read_bytes(),
@@ -171,7 +176,7 @@ def _collect_marks(data: dict) -> list[dict]:
     seal_path = BASE / "seal_current.png"
     use_seal = bool(data.get("use_seal", seal_path.exists()))
     if use_seal and seal_path.exists():
-        seal_pos = data.get("seal_pos")
+        seal_pos = override.get("seal_pos", data.get("seal_pos"))
         marks.append({"png": seal_path.read_bytes(),
                       "width": float(data.get("seal_width", 0.18)),
                       "prefer": data.get("seal_prefer", prefer),
@@ -189,7 +194,9 @@ def preview():
     src = resolve_file(pdf, dirs=(OUTPUT_DIR, SIGNED_DIR))
     if not src:
         return jsonify({"ok": False, "error": "pdf not found"}), 404
-    marks = _collect_marks(data)
+    positions = data.get("positions") or {}
+    per_file = positions.get(pdf) or positions.get(src.name) or {}
+    marks = _collect_marks(data, per_file)
     if not marks:
         return jsonify({"ok": False, "error": "signature or seal not found"}), 404
     try:
@@ -328,15 +335,18 @@ def stamp():
     data = request.get_json(force=True)
     pdfs = data.get("pdfs", [])
     pages = data.get("pages", "last")
-    marks = _collect_marks(data)
-    if not marks:
+    if not ((BASE / "signature_current.png").exists() or
+            (BASE / "seal_current.png").exists()):
         return jsonify({"ok": False, "error": "请先上传签名或电子章"}), 400
+    positions = data.get("positions") or {}
     results = []
     for p in pdfs:
         src = resolve_file(p, dirs=(OUTPUT_DIR, SIGNED_DIR))
         if not src:
             results.append({"pdf": p, "ok": False, "msg": "not found"})
             continue
+        per_file = positions.get(p) or positions.get(src.name) or {}
+        marks = _collect_marks(data, per_file)
         out_name = f"{src.stem}_signed.pdf"
         try:
             out = signature.stamp_pdf_multi(src, marks, Path(out_name), pages=pages)
@@ -362,8 +372,8 @@ def print_files():
     pr = printer.default_printer()
     if not pr:
         return jsonify({"ok": False, "error": "no default printer found"}), 500
-    results = printer.print_pdfs(pdfs, pr)
-    return jsonify({"ok": True, "printer": pr, "results": results})
+    results = printer.print_pdfs(pdfs, pr, a4=True)
+    return jsonify({"ok": True, "printer": pr, "a4": True, "results": results})
 
 
 if __name__ == "__main__":

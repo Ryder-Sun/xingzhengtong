@@ -104,12 +104,16 @@ def upload_seal(args: dict) -> dict:
             "hint": "电子章已就绪，stamp 时默认会一起盖上；传 use_seal=false 可只用签名"}
 
 
-def _build_marks(args: dict) -> list[dict]:
-    """组装印记列表：签名 + 按 use_seal 决定的电子章。"""
+def _build_marks(args: dict, override: dict | None = None) -> list[dict]:
+    """组装印记列表：签名 + 按 use_seal 决定的电子章。
+
+    不传 pos 时每份文件各自按正文自动避让；override 用于逐文件微调。
+    """
     marks: list[dict] = []
+    override = override or {}
     sig = BASE / "signature_current.png"
     prefer = args.get("prefer", "bottom_right")
-    sig_pos = args.get("pos")
+    sig_pos = override.get("pos", args.get("pos"))
     if sig.exists() and args.get("use_signature", True):
         marks.append({"png": sig.read_bytes(),
                       "width": float(args.get("sig_width", 0.24)),
@@ -118,7 +122,7 @@ def _build_marks(args: dict) -> list[dict]:
     seal = BASE / "seal_current.png"
     # 有章就默认盖，除非显式 use_seal=false
     use_seal = bool(args.get("use_seal", seal.exists()))
-    seal_pos = args.get("seal_pos")
+    seal_pos = override.get("seal_pos", args.get("seal_pos"))
     if use_seal and seal.exists():
         marks.append({"png": seal.read_bytes(),
                       "width": float(args.get("seal_width", 0.18)),
@@ -131,16 +135,17 @@ def stamp(args: dict) -> dict:
     pdfs = args.get("pdfs") or []
     if not pdfs:
         return {"ok": False, "error": "pdfs 不能为空"}
-    marks = _build_marks(args)
-    if not marks:
+    if not ((BASE / "signature_current.png").exists() or (BASE / "seal_current.png").exists()):
         return {"ok": False, "error": "还没有签名或电子章，请先调用 upload_signature / upload_seal"}
     pages = args.get("pages", "last")
+    positions = args.get("positions") or {}
     results = []
     for name in pdfs:
         src = resolve_file(name, dirs=(OUTPUT_DIR, SIGNED_DIR))
         if not src:
             results.append({"pdf": name, "ok": False, "msg": "not found"})
             continue
+        marks = _build_marks(args, positions.get(name) or positions.get(src.name) or {})
         try:
             out = signature.stamp_pdf_multi(src, marks, Path(f"{src.stem}_signed.pdf"), pages=pages)
             results.append({"pdf": str(out), "name": out.stem, "ok": True})
@@ -268,7 +273,7 @@ TOOLS = [
      "inputSchema": _schema({"path": {"type": "string", "description": "电子章图片本地路径"}, "tol": {"type": "integer", "description": "抠图容差，默认 30"}}, ["path"]),
      "handler": upload_seal},
     {"name": "stamp",
-     "description": "给指定 PDF 盖签名和/或电子章，生成新的 *_signed.pdf（原文件保留）。默认把已上传的签名与电子章都盖上，自动错开位置；use_signature/use_seal 可分别关闭。pages: last/all/1,2,3/first。",
+     "description": "给指定 PDF 盖签名和/或电子章，生成新的 *_signed.pdf（原文件保留）。默认把已上传的签名与电子章都盖上，每份文件按自身正文各自自动避让落点，不会所有文件盖同一处；use_signature/use_seal 可分别关闭。positions 可按文件名传入 {\"pos\":[x,y],\"seal_pos\":[x,y]} 做单文件微调（x/y 为页面比例）。pages: last/all/1,2,3/first。",
      "inputSchema": _schema({"pdfs": {"type": "array", "items": {"type": "string"}},
                              "pages": {"type": "string", "description": "盖章页，默认 last"},
                              "prefer": {"type": "string", "description": "签名落点，默认 bottom_right"},
@@ -276,7 +281,8 @@ TOOLS = [
                              "use_signature": {"type": "boolean", "description": "是否盖签名，默认 true"},
                              "use_seal": {"type": "boolean", "description": "是否盖电子章，有章时默认 true"},
                              "seal_width": {"type": "number", "description": "电子章宽度比例，默认 0.18"},
-                             "seal_prefer": {"type": "string", "description": "电子章落点，默认跟随 prefer"}}, ["pdfs"]),
+                             "seal_prefer": {"type": "string", "description": "电子章落点，默认跟随 prefer"},
+                             "positions": {"type": "object", "description": "可选：按文件名指定单文件落点 {\"文件名.pdf\": {\"pos\": [x,y], \"seal_pos\": [x,y]}}；未指定则自动避让"}}, ["pdfs"]),
      "handler": stamp},
     {"name": "merge_materials",
      "description": "把多份 PDF 按顺序合并成一个材料包并自动生成封面清单。files 按页序排列，title 为标题。",
@@ -292,7 +298,7 @@ TOOLS = [
      "description": "查询本机默认打印机，打印前确认是否就绪。",
      "inputSchema": _schema({}), "handler": list_printer},
     {"name": "print_pdfs",
-     "description": "把 PDF 批量打印到默认打印机（客户端会自动拉起 Print Client）。pdfs 通常传 *_signed 或材料包的 name。",
+     "description": "把 PDF 批量打印到默认打印机，所有页统一等比适配成 A4 出纸（客户端会自动拉起 Print Client）。pdfs 通常传 *_signed 或材料包的 name。",
      "inputSchema": _schema({"pdfs": {"type": "array", "items": {"type": "string"}}}, ["pdfs"]),
      "handler": print_pdfs},
     {"name": "clear_workspace",

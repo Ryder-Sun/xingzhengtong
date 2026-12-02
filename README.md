@@ -1,22 +1,22 @@
 <div align="center">
 
-<img src="assets/baoxiao_icon_master.png" width="128" alt="行政通 Logo">
+![行政通 Logo](assets/baoxiao_icon_master.png)
 
 # 行政通 · XingZhengTong
 
 **行政材料一站搞定 —— 自动转 PDF、电子签名、电子章、批量盖章打印，并让 AI Agent 全流程接管。**
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-macOS%20Apple%20Silicon-lightgrey.svg)](#快速开始)
-[![MCP](https://img.shields.io/badge/MCP-Agent--ready-green.svg)](#agent-接入-mcp)
+![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
-</div>
+![Platform](https://img.shields.io/badge/Platform-macOS%20Apple%20Silicon-lightgrey.svg)
+
+![MCP](https://img.shields.io/badge/MCP-Agent--ready-green.svg)
 
 ---
 
 ## 为什么做这个项目
 
-行政材料处理是一串**确定性的体力活**：下载附件 → 转 PDF → 抠签名 → 盖章 → 合并 → 打印。
+行政材料处理是一串**确定性的体力活**：下载附件 → 转 PDF → 抠签名 → 盖章 → 合并 → 打印。  
 这些步骤规则固定、要求精确，却又反复手工操作。
 
 另一方面，AI Agent 擅长理解意图和跨系统取料，但让它去"重新实现"盖章、抠图、合并这些能力，既慢又不可靠。
@@ -34,9 +34,9 @@
 - 📄 **自动转 PDF** —— Word / 图片 / 多种格式一键转 PDF
 - ✍️ **电子签名** —— 上传手写签名，自动抠背景，`所见即所得` 试穿预览
 - 🔴 **电子章** —— 上传印章图片自动抠白底，与签名各自摆放、可单独或同时盖；骑缝章优先用章
-- 📌 **批量盖章** —— 签名 / 电子章叠加，自动错开位置，支持多份材料一次处理
+- 📌 **批量盖章** —— 每份文件按自身正文**各自自动避让**落点，不搞"所有文件盖同一处"；拖动微调只作用于当前文件，其他文件不受影响
 - 📎 **材料合并** —— 多份 PDF 合并成材料包，自动生成封面清单
-- 🖨️ **批量打印** —— 直连本机打印机，自动拉起 Print Client
+- 🖨️ **批量打印** —— 直连本机打印机，任意尺寸原文件统一**等比适配成 A4** 出纸，自动拉起 Print Client
 - 🧾 **行政加工** —— 页脚页码、骑缝章
 - 🤖 **Agent 接入** —— 标准 MCP Server，10 个工具，全链路可被自然语言驱动
 - 🔒 **数据不出本机** —— 所有处理本地完成，无云端上传
@@ -45,7 +45,7 @@
 
 ### 方式一：macOS 客户端（推荐）
 
-从 [Releases](../../releases) 下载 `行政通-x.x.x-arm64.dmg`，拖入 Applications 即可。
+从 [Releases](../../releases) 下载 `行政通-x.x.x-arm64.dmg`，拖入 Applications 即可。  
 首次启动会自动拉起本地 Print Client，无需分别打开两个 App。
 
 ### 方式二：源码运行
@@ -90,22 +90,22 @@ python launcher.py
 
 未安装客户端时可直接指向源码：`command: python3`，`args: [<项目目录>/mcp_server.py]`，`cwd: <项目目录>`。
 
-完整说明见 [MCP_SETUP.md](MCP_SETUP.md)。
+完整说明见 [MCP\_SETUP.md](MCP_SETUP.md)。
 
 ### 工具清单
 
-| 工具 | 作用 |
-|------|------|
-| `workspace_status` | 查看材料、签名/电子章状态与默认打印机 |
-| `import_files` | **取料入口**：导入本地文件并转 PDF |
-| `upload_signature` | 导入签名图并自动抠背景 |
-| `upload_seal` | 导入电子章图片并自动抠白底 |
-| `stamp` | 给 PDF 盖签名和/或电子章（默认都盖，自动错开） |
-| `merge_materials` | 合并材料包 + 生成封面清单 |
-| `admin_process` | 加页脚页码 / 骑缝章（优先用电子章） |
-| `list_printer` | 查询默认打印机 |
-| `print_pdfs` | 批量打印 |
-| `clear_workspace` | 清空工作区 |
+| 工具                 | 作用                         |
+| ------------------ | -------------------------- |
+| `workspace_status` | 查看材料、签名/电子章状态与默认打印机        |
+| `import_files`     | **取料入口**：导入本地文件并转 PDF      |
+| `upload_signature` | 导入签名图并自动抠背景                |
+| `upload_seal`      | 导入电子章图片并自动抠白底              |
+| `stamp`            | 给 PDF 盖签名和/或电子章（默认都盖，自动错开） |
+| `merge_materials`  | 合并材料包 + 生成封面清单             |
+| `admin_process`    | 加页脚页码 / 骑缝章（优先用电子章）        |
+| `list_printer`     | 查询默认打印机                    |
+| `print_pdfs`       | 批量打印                       |
+| `clear_workspace`  | 清空工作区                      |
 
 ### 一句话驱动全流程
 
@@ -180,6 +180,6 @@ Python 3.10+ · Flask · Pillow · PyMuPDF · python-docx · Electron · PyInsta
 
 ---
 
-<div align="center">
-  <sub>Built with care by Ryder Sun · AI Builder</sub>
+<div align="center">  
+  <sub>Built with care by Ryder Sun · AI Builder</sub>  
 </div>
