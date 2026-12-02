@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
 """本地 Web 工具主入口：批量导入→结构化转PDF→电子签→批量打印"""
+import io
 import re
 import shutil
+import zipfile
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import unquote
 
 import pymupdf
-from flask import Flask, jsonify, render_template, request, send_from_directory
+from flask import Flask, jsonify, render_template, request, send_file, send_from_directory
 
 import converter
 import printer
@@ -96,6 +98,39 @@ def output_file(name):
 @app.route("/signed/<path:name>")
 def signed_file(name):
     return send_from_directory(SIGNED_DIR, name)
+
+
+@app.route("/export/signed", methods=["POST"])
+def export_signed():
+    """批量导出签名版 PDF：打包成 zip 下载。
+
+    body.files 为空或省略 → 导出 signed/ 下全部 PDF；
+    传入文件名列表（支持 "名字.pdf" 或 "signed/名字.pdf"）→ 只导出这些。
+    """
+    data = request.get_json(force=True) or {}
+    names = data.get("files") or []
+    targets: list[Path] = []
+    seen: set[str] = set()
+    if names:
+        for name in names:
+            hit = resolve_file(name, dirs=(SIGNED_DIR,), prefer=SIGNED_DIR)
+            if hit and hit.name not in seen:
+                seen.add(hit.name)
+                targets.append(hit)
+    else:
+        targets = sorted(f for f in SIGNED_DIR.iterdir()
+                         if f.is_file() and f.suffix.lower() == ".pdf")
+    if not targets:
+        return jsonify({"ok": False, "error": "没有可导出的签名版 PDF"}), 404
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for f in targets:
+            zf.write(f, arcname=f.name)
+    buf.seek(0)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M")
+    filename = f"行政通_签名版_{len(targets)}份_{stamp}.zip"
+    return send_file(buf, mimetype="application/zip", as_attachment=True,
+                     download_name=filename)
 
 
 @app.route("/signature", methods=["POST"])

@@ -69,6 +69,7 @@ header { display:flex; align-items:center; justify-content:space-between; gap:16
 .btn.ghost { background:var(--card); color:var(--ink); }
 .btn.y { background:var(--yellow); color:var(--ink); }
 .btn.r { background:var(--red); color:#fff; }
+.btn.g { background:var(--green); color:#fff; }
 .btn.sm { padding:5px 12px; font-size:12px; box-shadow:var(--shadow-press); }
 .btn.sm:active { transform:translate(1px,1px); box-shadow:1px 1px 0 var(--ink); }
 .row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
@@ -395,6 +396,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:22px; h
       <div class="panel-title"><span class="bar r"></span>04 / 签名版输出 · 批量打印</div>
       <div class="row" style="margin-bottom:14px">
         <button class="btn r" id="printSignedBtn">🔥 打印全部签名版</button>
+        <button class="btn g" id="exportSignedBtn" title="把所有签名版 PDF 打包成 zip 下载">⬇ 批量导出签名版</button>
         <button class="btn ghost" id="printSelBtn">打印当前勾选</button>
         <button class="btn" id="mergeBtn" title="勾选的文件按列表顺序合并成一份，自动生成封面清单">📑 合并成材料包</button>
       </div>
@@ -1098,7 +1100,7 @@ function renderSigned() {
     const printed = state.printed.has(p);
     return `<div class="file-item" data-sname="${encodeURIComponent(p)}" style="animation-delay:${Math.min(i * 40, 320)}ms">
       <span class="idx">${i + 1}</span>
-      <span class="name"><a href="/signed/${encodeURIComponent(p)}" target="_blank">${p}</a></span>
+      <span class="name"><a href="/signed/${encodeURIComponent(p)}" download="${encodeURIComponent(p)}">${p}</a></span>
       <span class="fi-actions">
         ${printed ? '<span class="sticker ok">已打印</span>' : '<span class="sticker info">待打印</span>'}
         <button class="btn sm ghost preview-this" data-signed="${encodeURIComponent(p)}">👁</button>
@@ -1113,6 +1115,39 @@ $('signedList').addEventListener('click', e => {
   if (pv) viewSigned(decodeURIComponent(pv.dataset.signed));
   if (po) doPrint([po.dataset.pdf]);
 });
+
+/* ================= 04 批量导出签名版（zip 下载） ================= */
+$('exportSignedBtn').onclick = async () => {
+  if (!state.signed.length) return toast('还没有签名版可以导出 🗂️', true);
+  const btn = $('exportSignedBtn');
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = '⏳ 打包中…';
+  try {
+    const r = await fetch('/export/signed', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ files: state.signed })
+    });
+    if (!r.ok) {
+      let msg = `HTTP ${r.status}`;
+      try { msg = (await r.json()).error || msg; } catch (_) {}
+      throw new Error(msg);
+    }
+    const blob = await r.blob();
+    const cd = r.headers.get('Content-Disposition') || '';
+    const m = cd.match(/filename\*=UTF-8''([^;]+)/i) || cd.match(/filename="?([^";]+)"?/i);
+    const name = m ? decodeURIComponent(m[1].trim()) : '行政通_签名版.zip';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast(`📦 已导出 ${state.signed.length} 份签名版（${(blob.size/1024/1024).toFixed(1)} MB）`);
+  } catch (err) {
+    toast('导出失败：' + err.message, true);
+  } finally {
+    btn.disabled = false; btn.textContent = old;
+  }
+};
 
 /* ================= 04 打印（模态确认 + 逐份动画） ================= */
 $('printSignedBtn').onclick = () => doPrint(state.signed.map(p => 'signed/' + p));
